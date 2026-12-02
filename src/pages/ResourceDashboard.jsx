@@ -63,7 +63,7 @@ export default function ResourceDashboard() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Resource Team Operational Dashboard</h1>
-            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap shrink-0">
               <Sparkles className="w-3 h-3" /> Live Telemetry
             </span>
           </div>
@@ -204,7 +204,7 @@ export default function ResourceDashboard() {
                       <AlertTriangle className="w-3 h-3 text-rose-600" /> {metrics.non_compliant_homes_count} Non-Compliant Home{metrics.non_compliant_homes_count !== 1 ? 's' : ''}
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200 whitespace-nowrap shrink-0">
                       <CheckCircle2 className="w-3 h-3 text-emerald-600" /> All Active Homes Fully Compliant
                     </span>
                   )}
