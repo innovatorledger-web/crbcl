@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Users, Heart, FolderOpen, BookOpen, 
   Calendar, DollarSign, Gift, FileText, AlertTriangle,
   UserCog, MessageCircle, ChevronLeft, ChevronRight,
-  Shield, LogOut, Menu, X, LayoutGrid, Inbox, Clock, Home,
+  Shield, Menu, X, LayoutGrid, Inbox, Clock, Home,
   CalendarDays, Bell, UserCheck, Receipt, BarChart3, CheckSquare, Truck,
   Crown, TrendingUp, Building, ConciergeBell, Landmark, Compass, WifiOff
 } from "lucide-react";
@@ -167,11 +167,6 @@ export default function Sidebar() {
     }).catch(() => {});
   }, []);
 
-  const handleLogout = () => {
-    const isItAdmin = window.location.pathname.startsWith("/admin") || userEmail === "admin@crbcl.ca" || userRoles.includes("it_admin") || userRoles.includes("admin");
-    api.auth.logout(isItAdmin ? "/admin/login" : "/login");
-  };
-
   const navContent = (
     <div className="flex flex-col h-full">
       {/* Logo */}
@@ -220,17 +215,6 @@ export default function Sidebar() {
           );
         })}
       </nav>
-
-      {/* Footer */}
-      <div className="p-3 border-t border-sidebar-border">
-        <button 
-          onClick={handleLogout}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground w-full transition-colors"
-        >
-          <LogOut className="w-[18px] h-[18px] flex-shrink-0" />
-          {!collapsed && <span>Sign Out</span>}
-        </button>
-      </div>
     </div>
   );
 
