@@ -1,6 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { notificationsApi } from '../api/notifications';
+import { getNotificationTargetRoute } from '../utils/notificationRoutes';
+import { useAuth } from '../context/AuthContext';
 import {
   Bell,
   Check,
@@ -17,6 +19,7 @@ import NotificationPreferencesModal from '../components/NotificationPreferencesM
 
 export default function Notifications() {
   const navigate = useNavigate();
+  const { user } = useAuth();
   const [notifications, setNotifications] = useState([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
@@ -117,24 +120,7 @@ export default function Notifications() {
     }
   };
 
-  const getTargetRoute = (notif) => {
-    if (notif.related_entity_type === 'case' && notif.related_entity_id) {
-      return `/cases/${notif.related_entity_id}`;
-    }
-    if (notif.related_entity_type === 'client' && notif.related_entity_id) {
-      return `/clients/${notif.related_entity_id}`;
-    }
-    if (notif.related_entity_type === 'staffing_session' && notif.related_entity_id) {
-      return `/staffing/${notif.related_entity_id}`;
-    }
-    if (notif.related_entity_type === 'court_event' || notif.related_entity_type === 'calendar_event') {
-      return '/schedule';
-    }
-    if (notif.related_entity_type === 'team') {
-      return '/teams';
-    }
-    return null;
-  };
+  const getTargetRoute = (notif) => getNotificationTargetRoute(notif, user);
 
   const handleNavigateRelated = (notif) => {
     if (!notif.is_read) {

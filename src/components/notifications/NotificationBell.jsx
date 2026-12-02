@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { notificationsApi } from "@/api/notifications";
+import { getNotificationTargetRoute } from "@/utils/notificationRoutes";
+import { useAuth } from "@/context/AuthContext";
 import { Bell, Check, CheckCheck, ShieldAlert, Sparkles, ExternalLink, Settings } from "lucide-react";
 import NotificationPreferencesModal from "@/components/NotificationPreferencesModal";
 
@@ -12,6 +14,7 @@ export default function NotificationBell() {
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const dropdownRef = useRef(null);
   const navigate = useNavigate();
+  const { user } = useAuth();
 
   useEffect(() => {
     fetchUnreadCount();
@@ -66,6 +69,7 @@ export default function NotificationBell() {
       await notificationsApi.markAsRead(id);
       setRecentNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
       setUnreadCount(prev => Math.max(0, prev - 1));
+      window.dispatchEvent(new Event("crbcl:notifications-updated"));
     } catch (err) {
       console.error("Failed to mark read:", err);
     }
@@ -76,6 +80,7 @@ export default function NotificationBell() {
       await notificationsApi.markAllAsRead();
       setRecentNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
       setUnreadCount(0);
+      window.dispatchEvent(new Event("crbcl:notifications-updated"));
     } catch (err) {
       console.error("Failed to mark all as read:", err);
     }
@@ -84,21 +89,14 @@ export default function NotificationBell() {
   const handleNotificationClick = (notification) => {
     if (!notification.is_read) {
       notificationsApi.markAsRead(notification.id).catch(() => {});
+      setRecentNotifications(prev => prev.map(n => n.id === notification.id ? { ...n, is_read: true } : n));
       setUnreadCount(prev => Math.max(0, prev - 1));
+      window.dispatchEvent(new Event("crbcl:notifications-updated"));
     }
     setIsOpen(false);
 
-    if (notification.related_entity_type === "case" && notification.related_entity_id) {
-      navigate(`/cases/${notification.related_entity_id}`);
-    } else if (notification.related_entity_type === "court_event") {
-      navigate("/schedule");
-    } else if (notification.related_entity_type === "staffing_session" && notification.related_entity_id) {
-      navigate(`/staffing/${notification.related_entity_id}`);
-    } else if (notification.related_entity_type === "calendar_event") {
-      navigate("/schedule");
-    } else {
-      navigate("/notifications");
-    }
+    const targetRoute = getNotificationTargetRoute(notification, user);
+    navigate(targetRoute || "/notifications");
   };
 
   return (

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { notificationsApi } from '../api/notifications';
 import { Bell, Mail, MessageSquare, Shield, Check, X, Lock } from 'lucide-react';
 
@@ -56,9 +57,9 @@ export default function NotificationPreferencesModal({ isOpen, onClose }) {
 
   if (!isOpen) return null;
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="bg-card border border-border rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-card border border-border rounded-2xl w-full max-w-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-auto">
         <div className="px-6 py-5 border-b border-border flex items-center justify-between bg-muted/40">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-xl bg-primary/10 text-primary border border-primary/20">
@@ -101,37 +102,43 @@ export default function NotificationPreferencesModal({ isOpen, onClose }) {
               {preferences.map((pref) => {
                 const title = pref.event_type.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, l => l.toUpperCase());
                 return (
-                  <div key={pref.id || pref.event_type} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-muted/40 transition-colors">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-foreground">{title}</span>
-                        {pref.is_mandatory && (
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                            <Lock className="w-2.5 h-2.5" /> Mandatory
-                          </span>
-                        )}
-                      </div>
+                  <div
+                    key={pref.id || pref.event_type}
+                    className="p-4 grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_104px_auto] items-center gap-3 sm:gap-4 hover:bg-muted/40 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-sm font-semibold text-foreground block sm:truncate">
+                        {title}
+                      </span>
                       <p className="text-xs text-muted-foreground mt-0.5">
                         {pref.is_mandatory ? 'Required regulatory and compliance alert' : 'Operational notifications and reminders'}
                       </p>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center sm:justify-start">
+                      {pref.is_mandatory && (
+                        <span className="inline-flex items-center gap-1 whitespace-nowrap text-[10px] font-semibold tracking-wide uppercase px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
+                          <Lock className="w-2.5 h-2.5 shrink-0" /> Mandatory
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
                       {/* In-App */}
                       <button
                         type="button"
                         disabled={pref.is_mandatory}
                         onClick={() => handleToggle(pref, 'in_app')}
                         title={pref.is_mandatory ? "Required in-app" : "Toggle In-App"}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all border ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all border ${
                           pref.in_app_enabled
                             ? 'bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30'
                             : 'bg-secondary text-secondary-foreground border-border hover:bg-secondary/80'
                         } ${pref.is_mandatory ? 'opacity-80 cursor-not-allowed' : ''}`}
                       >
-                        <Bell className="w-3.5 h-3.5" />
-                        In-App
-                        {pref.in_app_enabled && <Check className="w-3 h-3 ml-0.5" />}
+                        <Bell className="w-3.5 h-3.5 shrink-0" />
+                        <span>In-App</span>
+                        {pref.in_app_enabled && <Check className="w-3 h-3 ml-0.5 shrink-0" />}
                       </button>
 
                       {/* Email */}
@@ -140,15 +147,15 @@ export default function NotificationPreferencesModal({ isOpen, onClose }) {
                         disabled={pref.is_mandatory}
                         onClick={() => handleToggle(pref, 'email')}
                         title={pref.is_mandatory ? "Required email" : "Toggle Email"}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all border ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all border ${
                           pref.email_enabled
                             ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30'
                             : 'bg-secondary text-secondary-foreground border-border hover:bg-secondary/80'
                         } ${pref.is_mandatory ? 'opacity-80 cursor-not-allowed' : ''}`}
                       >
-                        <Mail className="w-3.5 h-3.5" />
-                        Email
-                        {pref.email_enabled && <Check className="w-3 h-3 ml-0.5" />}
+                        <Mail className="w-3.5 h-3.5 shrink-0" />
+                        <span>Email</span>
+                        {pref.email_enabled && <Check className="w-3 h-3 ml-0.5 shrink-0" />}
                       </button>
 
                       {/* SMS */}
@@ -156,15 +163,15 @@ export default function NotificationPreferencesModal({ isOpen, onClose }) {
                         type="button"
                         onClick={() => handleToggle(pref, 'sms')}
                         title="Toggle SMS"
-                        className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 transition-all border ${
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-all border ${
                           pref.sms_enabled
                             ? 'bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30'
                             : 'bg-secondary text-secondary-foreground border-border hover:bg-secondary/80'
                         }`}
                       >
-                        <MessageSquare className="w-3.5 h-3.5" />
-                        SMS
-                        {pref.sms_enabled && <Check className="w-3 h-3 ml-0.5" />}
+                        <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                        <span>SMS</span>
+                        {pref.sms_enabled && <Check className="w-3 h-3 ml-0.5 shrink-0" />}
                       </button>
                     </div>
                   </div>
@@ -184,6 +191,7 @@ export default function NotificationPreferencesModal({ isOpen, onClose }) {
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

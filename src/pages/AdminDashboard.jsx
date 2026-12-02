@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -265,10 +265,20 @@ const ALL_STAFF_DASHBOARDS = [
 ];
 
 export default function AdminDashboard() {
+  const [searchParams] = useSearchParams();
+  const validTabs = ["pending", "all", "system", "staff_dashboards", "control_centre"];
+  const initialTab = validTabs.includes(searchParams.get("tab")) ? searchParams.get("tab") : "all";
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [activeTab, setActiveTab] = useState("all"); // "pending" | "all" | "system"
+  const [activeTab, setActiveTab] = useState(initialTab); // "pending" | "all" | "system"
+
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam && validTabs.includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [editUser, setEditUser] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
