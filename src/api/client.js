@@ -730,7 +730,19 @@ class AuthService {
       const isAdminPath = typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
       target = (isItAdmin || isAdminPath) ? "/admin/login" : "/login";
     }
+    const refreshToken = typeof localStorage !== 'undefined' ? localStorage.getItem('crbcl_refresh_token') : null;
+    if (!config.enableDemoData) {
+      const logoutUrl = this.apiClient.baseURL ? `${this.apiClient.baseURL}/api/v1/auth/logout` : '/api/v1/auth/logout';
+      fetch(logoutUrl, {
+        method: 'POST',
+        credentials: 'include',
+        keepalive: true,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(refreshToken ? { refresh_token: refreshToken } : {}),
+      }).catch(() => {});
+    }
     this.setToken(null);
+    if (typeof localStorage !== 'undefined') localStorage.removeItem('crbcl_refresh_token');
     StorageManager.remove(USER_KEY);
     if (target) {
       window.location.href = target;

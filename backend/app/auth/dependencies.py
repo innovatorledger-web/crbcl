@@ -18,14 +18,15 @@ async def get_current_user(
     db: AsyncSession = Depends(get_db),
     access_token: str | None = Cookie(default=None, alias="crbcl_access_token"),
 ) -> User:
-    """Extract and validate the current user from cookie or Authorization header."""
-    token = access_token
+    """Extract and validate the current user from Authorization header or cookie."""
+    token = None
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        token = auth_header[7:]
 
-    # Fallback to Authorization header (for API/mobile clients)
+    # Fallback to HttpOnly cookie when no explicit Bearer token is sent
     if not token:
-        auth_header = request.headers.get("Authorization", "")
-        if auth_header.startswith("Bearer "):
-            token = auth_header[7:]
+        token = access_token
 
     if not token:
         raise HTTPException(
