@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core.database import Base
 from app.models.role import Role, UserRole
 from app.models.team import TeamMembership
 from app.models.user import User
@@ -113,4 +114,22 @@ class UserRepository(BaseRepository[User]):
                 is_active=True,
             )
             self.db.add(tm)
+        await self.db.flush()
+
+    async def hard_delete_user(self, target: User) -> None:
+        """Permanently remove a user and their dependent rows from the database."""
+        user_id = target.id
+        for table in reversed(Base.metadata.sorted_tables):
+            if table.name == "users":
+                continue
+            for fk in table.foreign_keys:
+                if fk.column.table.name == "users" and fk.column.name == "id":
+                    col = fk.parent
+                    if col.nullable:
+                        await self.db.execute(
+                            update(table).where(col == user_id).values({col.name: None})
+                        )
+                    else:
+                        await self.db.execute(delete(table).where(col == user_id))
+        await self.db.execute(delete(User).where(User.id == user_id))
         await self.db.flush()

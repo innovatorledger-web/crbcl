@@ -1288,7 +1288,7 @@ async def delete_executive_office_account(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"error": {"code": "NOT_EXECUTIVE_OFFICE_ACCOUNT", "message": "Target account is not a delegated AEO or Executive Assistant account"}},
         )
-    await repo.soft_delete(target)
+    await repo.hard_delete_user(target)
     audit = AuditService(db)
     await audit.log_event(
         event_type="EXECUTIVE_OFFICE_ACCOUNT_DELETED",

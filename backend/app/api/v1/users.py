@@ -608,7 +608,7 @@ async def delete_user(
         )
     target_role_keys = [ur.role.key for ur in (target.roles or []) if ur.role and ur.role.is_active]
     _reject_ceo_only_assignment(role_keys=target_role_keys, position=target.position)
-    await repo.soft_delete(target)
+    await repo.hard_delete_user(target)
 
     audit_service = AuditService(db)
     await audit_service.log_event(

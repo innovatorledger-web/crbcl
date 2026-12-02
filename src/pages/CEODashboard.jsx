@@ -99,7 +99,8 @@ export default function CEODashboard() {
       console.error("Failed to load CEO dashboard:", err);
       let msg = "Failed to load executive dashboard.";
       if (err.status === 401) {
-        msg = "Session expired or authentication required. Please sign in again.";
+        api.auth.logout("/login");
+        return;
       } else if (err.status === 403) {
         msg = "You do not have permission to access the Executive Command Centre. Executive leadership privileges required.";
       } else if (err.status === 404) {
