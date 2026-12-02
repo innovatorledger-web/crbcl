@@ -16,7 +16,12 @@ export default function NotificationBell() {
   useEffect(() => {
     fetchUnreadCount();
     const interval = setInterval(fetchUnreadCount, 30000);
-    return () => clearInterval(interval);
+    const handleSync = () => fetchUnreadCount();
+    window.addEventListener("crbcl:notifications-updated", handleSync);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener("crbcl:notifications-updated", handleSync);
+    };
   }, []);
 
   useEffect(() => {

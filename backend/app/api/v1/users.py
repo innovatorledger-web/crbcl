@@ -508,6 +508,20 @@ async def create_user(
         ip_address=request.client.host if request.client else None,
     )
 
+    try:
+        from app.services.notification_service import NotificationService
+
+        await NotificationService(db).notify_user(
+            recipient_id=new_user.id,
+            event_type="WELCOME",
+            title="Welcome to CRBCL Family Wellness Platform",
+            message=f"Welcome {new_user.full_name or new_user.email}! Your staff account has been activated and is ready to use.",
+            priority="NORMAL",
+            recipient_email=new_user.email,
+        )
+    except Exception:
+        pass
+
     created_user_id = new_user.id
     await db.commit()
     db.expire_all()
@@ -579,6 +593,32 @@ async def update_user(
 
     if payload.team_ids is not None:
         await repo.assign_teams(user_id, payload.team_ids, assigned_by=user.id)
+
+    try:
+        from app.services.notification_service import NotificationService
+
+        notif_svc = NotificationService(db)
+        if role_keys is not None:
+            role_labels = ", ".join(rk.replace("_", " ").title() for rk in role_keys) or "Updated"
+            await notif_svc.notify_user(
+                recipient_id=target.id,
+                event_type="ROLE_UPDATED",
+                title="Your Platform Role Was Updated",
+                message=f"An administrator updated your assigned role(s) to: {role_labels}.",
+                priority="NORMAL",
+                recipient_email=target.email,
+            )
+        if update_fields.get("is_active") is False:
+            await notif_svc.notify_user(
+                recipient_id=target.id,
+                event_type="ACCOUNT_RESTRICTED",
+                title="Account Access Restricted",
+                message="Your account access has been restricted or deactivated by an administrator.",
+                priority="HIGH",
+                recipient_email=target.email,
+            )
+    except Exception:
+        pass
 
     target_user_id = target.id
     await db.commit()

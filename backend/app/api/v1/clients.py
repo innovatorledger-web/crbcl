@@ -1287,6 +1287,22 @@ async def create_client(
         created_by=user.id,
     )
 
+    try:
+        from app.services.notification_service import NotificationService
+
+        await NotificationService(db).notify_user(
+            recipient_id=user.id,
+            event_type="CLIENT_CREATED",
+            title=f"New Client Added: {client.first_name} {client.last_name}",
+            message=f"Client profile {client.first_name} {client.last_name} ({client.status}) was created successfully.",
+            related_entity_type="client",
+            related_entity_id=client.id,
+            priority="NORMAL",
+            recipient_email=user.email,
+        )
+    except Exception:
+        pass
+
     await db.commit()
     return _populate_client_response(client, person=person)
 

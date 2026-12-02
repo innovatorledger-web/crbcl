@@ -19,7 +19,7 @@ export default function NotificationPreferencesModal({ isOpen, onClose }) {
       setLoading(true);
       setError(null);
       const data = await notificationsApi.getPreferences();
-      setPreferences(data);
+      setPreferences(Array.isArray(data) ? data : (data?.items || []));
     } catch (err) {
       console.error('Failed to load notification preferences:', err);
       setError('Unable to load notification preferences.');

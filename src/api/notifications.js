@@ -7,34 +7,19 @@ export const notificationsApi = {
     if (params.type) query.append('type', params.type);
     if (params.page) query.append('page', params.page);
     if (params.page_size) query.append('page_size', params.page_size);
-    const response = await apiClient.get(`/notifications?${query.toString()}`);
-    return response.data;
+    const qs = query.toString();
+    return apiClient.get(qs ? `/notifications?${qs}` : '/notifications');
   },
 
-  getUnreadCount: async () => {
-    const response = await apiClient.get('/notifications/unread-count');
-    return response.data;
-  },
+  getUnreadCount: () => apiClient.get('/notifications/unread-count'),
 
-  markAsRead: async (id) => {
-    const response = await apiClient.post(`/notifications/${id}/read`);
-    return response.data;
-  },
+  markAsRead: (id) => apiClient.post(`/notifications/${id}/read`),
 
-  markAllAsRead: async () => {
-    const response = await apiClient.post('/notifications/read-all');
-    return response.data;
-  },
+  markAllAsRead: () => apiClient.post('/notifications/read-all'),
 
-  getPreferences: async () => {
-    const response = await apiClient.get('/notification-preferences');
-    return response.data;
-  },
+  getPreferences: () => apiClient.get('/notification-preferences'),
 
-  updatePreference: async (payload) => {
-    const response = await apiClient.patch('/notification-preferences', payload);
-    return response.data;
-  },
+  updatePreference: (payload) => apiClient.patch('/notification-preferences', payload),
 
   listDeliveries: async (params = {}) => {
     const query = new URLSearchParams();
@@ -42,14 +27,11 @@ export const notificationsApi = {
     if (params.channel) query.append('channel', params.channel);
     if (params.page) query.append('page', params.page);
     if (params.page_size) query.append('page_size', params.page_size);
-    const response = await apiClient.get(`/notifications/deliveries?${query.toString()}`);
-    return response.data;
+    const qs = query.toString();
+    return apiClient.get(qs ? `/notifications/deliveries?${qs}` : '/notifications/deliveries');
   },
 
-  retryDelivery: async (id) => {
-    const response = await apiClient.post(`/notifications/deliveries/${id}/retry`);
-    return response.data;
-  },
+  retryDelivery: (id) => apiClient.post(`/notifications/deliveries/${id}/retry`),
 };
 
 export default notificationsApi;

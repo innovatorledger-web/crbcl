@@ -120,7 +120,9 @@ export default function Teams() {
         </div>
       )}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
-        {TEAMS.map(team => {
+        {[...TEAMS]
+          .sort((a, b) => Number(canAccess(b.id)) - Number(canAccess(a.id)))
+          .map(team => {
           const allowed = canAccess(team.id);
           return (
             <button

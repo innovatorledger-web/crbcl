@@ -25,6 +25,17 @@ export default function Notifications() {
   const [deliveriesLoading, setDeliveriesLoading] = useState(false);
   const [isPreferencesOpen, setIsPreferencesOpen] = useState(false);
   const [retryingId, setRetryingId] = useState(null);
+  const [expandedIds, setExpandedIds] = useState(() => new Set());
+
+  const toggleExpand = (id, e) => {
+    e?.stopPropagation();
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   useEffect(() => {
     if (activeTab === 'deliveries') {
@@ -70,7 +81,12 @@ export default function Notifications() {
     e?.stopPropagation();
     try {
       await notificationsApi.markAsRead(id);
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
+      setNotifications((prev) =>
+        activeTab === 'unread'
+          ? prev.filter((n) => n.id !== id)
+          : prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+      );
+      window.dispatchEvent(new Event('crbcl:notifications-updated'));
     } catch (err) {
       console.error('Failed to mark notification read:', err);
     }
@@ -79,7 +95,10 @@ export default function Notifications() {
   const handleMarkAllAsRead = async () => {
     try {
       await notificationsApi.markAllAsRead();
-      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setNotifications((prev) =>
+        activeTab === 'unread' ? [] : prev.map((n) => ({ ...n, is_read: true }))
+      );
+      window.dispatchEvent(new Event('crbcl:notifications-updated'));
     } catch (err) {
       console.error('Failed to mark all read:', err);
     }
@@ -98,16 +117,32 @@ export default function Notifications() {
     }
   };
 
+  const getTargetRoute = (notif) => {
+    if (notif.related_entity_type === 'case' && notif.related_entity_id) {
+      return `/cases/${notif.related_entity_id}`;
+    }
+    if (notif.related_entity_type === 'client' && notif.related_entity_id) {
+      return `/clients/${notif.related_entity_id}`;
+    }
+    if (notif.related_entity_type === 'staffing_session' && notif.related_entity_id) {
+      return `/staffing/${notif.related_entity_id}`;
+    }
+    if (notif.related_entity_type === 'court_event' || notif.related_entity_type === 'calendar_event') {
+      return '/schedule';
+    }
+    if (notif.related_entity_type === 'team') {
+      return '/teams';
+    }
+    return null;
+  };
+
   const handleNavigateRelated = (notif) => {
     if (!notif.is_read) {
       handleMarkAsRead(notif.id);
     }
-    if (notif.related_entity_type === 'case' && notif.related_entity_id) {
-      navigate(`/cases/${notif.related_entity_id}`);
-    } else if (notif.related_entity_type === 'staffing_session' && notif.related_entity_id) {
-      navigate(`/staffing/${notif.related_entity_id}`);
-    } else if (notif.related_entity_type === 'court_event' || notif.related_entity_type === 'calendar_event') {
-      navigate('/schedule');
+    const targetRoute = getTargetRoute(notif);
+    if (targetRoute) {
+      navigate(targetRoute);
     }
   };
 
@@ -303,6 +338,11 @@ export default function Notifications() {
             <div className="divide-y divide-border">
               {notifications.map((notif) => {
                 const isUrgent = notif.priority === 'URGENT' || notif.priority === 'HIGH';
+                const targetRoute = getTargetRoute(notif);
+                const msg = notif.message || '';
+                const isLong = msg.length > 160;
+                const isExpanded = expandedIds.has(notif.id);
+                const displayedMsg = isLong && !isExpanded ? `${msg.slice(0, 160).trimEnd()}...` : msg;
                 return (
                   <div
                     key={notif.id}
@@ -338,7 +378,16 @@ export default function Notifications() {
                         </div>
 
                         <p className="text-xs text-muted-foreground leading-relaxed max-w-2xl">
-                          {notif.message}
+                          {displayedMsg}
+                          {isLong && (
+                            <button
+                              type="button"
+                              onClick={(e) => toggleExpand(notif.id, e)}
+                              className="ml-1.5 text-primary font-semibold hover:underline"
+                            >
+                              {isExpanded ? 'Read less' : 'Read more'}
+                            </button>
+                          )}
                         </p>
 
                         <div className="text-[11px] text-muted-foreground pt-1">
@@ -359,17 +408,19 @@ export default function Notifications() {
                           <span>Mark Read</span>
                         </button>
                       )}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleNavigateRelated(notif);
-                        }}
-                        className="px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition-colors flex items-center gap-1"
-                      >
-                        <span>Open</span>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                      </button>
+                      {targetRoute && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleNavigateRelated(notif);
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold transition-colors flex items-center gap-1"
+                        >
+                          <span>Open</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

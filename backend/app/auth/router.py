@@ -224,10 +224,32 @@ async def login(
             detail={"error": {"code": "USER_INACTIVE", "message": "Account is disabled"}},
         )
 
+    req_ua = request.headers.get("user-agent")
+    req_ip = request.client.host if request.client else None
+
+    try:
+        from app.models.user import UserSession
+        from app.services.notification_service import NotificationService
+
+        prev_sessions = (
+            await db.execute(select(UserSession.user_agent, UserSession.ip_address).where(UserSession.user_id == user.id))
+        ).all()
+        if prev_sessions and not any(s.user_agent == req_ua and s.ip_address == req_ip for s in prev_sessions):
+            await NotificationService(db).notify_user(
+                recipient_id=user.id,
+                event_type="SECURITY_NEW_DEVICE_LOGIN",
+                title="New Device Sign-In Detected",
+                message=f"Your account signed in from a new device or location (IP: {req_ip or 'unknown'}).",
+                priority="HIGH",
+                recipient_email=user.email,
+            )
+    except Exception:
+        pass
+
     access_token, refresh_token = await auth.create_session(
         user,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        user_agent=req_ua,
+        ip_address=req_ip,
     )
     await db.commit()
 
@@ -523,6 +545,15 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
                 related_entity_id=user.id,
             )
             db.add(notif)
+        db.add(
+            Notification(
+                recipient_id=user.id,
+                type="WELCOME",
+                title="Welcome to CRBCL Family Wellness Platform",
+                message=f"Welcome {full_name or body.email}! Your registration has been received and is pending administrator role approval.",
+                priority="NORMAL",
+            )
+        )
     except Exception as e:
         logger.warning(f"Could not queue admin notification: {e}")
 
@@ -557,10 +588,32 @@ async def verify_otp(
             detail={"error": {"code": "USER_NOT_FOUND", "message": "User account not found or disabled"}},
         )
 
+    req_ua = request.headers.get("user-agent")
+    req_ip = request.client.host if request.client else None
+
+    try:
+        from app.models.user import UserSession
+        from app.services.notification_service import NotificationService
+
+        prev_sessions = (
+            await db.execute(select(UserSession.user_agent, UserSession.ip_address).where(UserSession.user_id == user.id))
+        ).all()
+        if prev_sessions and not any(s.user_agent == req_ua and s.ip_address == req_ip for s in prev_sessions):
+            await NotificationService(db).notify_user(
+                recipient_id=user.id,
+                event_type="SECURITY_NEW_DEVICE_LOGIN",
+                title="New Device Sign-In Detected",
+                message=f"Your account signed in from a new device or location (IP: {req_ip or 'unknown'}).",
+                priority="HIGH",
+                recipient_email=user.email,
+            )
+    except Exception:
+        pass
+
     access_token, refresh_token = await auth.create_session(
         user,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        user_agent=req_ua,
+        ip_address=req_ip,
     )
     # OTP verification is a genuine login — delegate bookkeeping to the
     # single authoritative service method so all login paths are consistent.
@@ -799,10 +852,32 @@ async def verify_pin(
     user.locked_until = None
     user.last_login_at = now
 
+    req_ua = request.headers.get("user-agent")
+    req_ip = request.client.host if request.client else None
+
+    try:
+        from app.models.user import UserSession
+        from app.services.notification_service import NotificationService
+
+        prev_sessions = (
+            await db.execute(select(UserSession.user_agent, UserSession.ip_address).where(UserSession.user_id == user.id))
+        ).all()
+        if prev_sessions and not any(s.user_agent == req_ua and s.ip_address == req_ip for s in prev_sessions):
+            await NotificationService(db).notify_user(
+                recipient_id=user.id,
+                event_type="SECURITY_NEW_DEVICE_LOGIN",
+                title="New Device Sign-In Detected",
+                message=f"Your account signed in from a new device or location (IP: {req_ip or 'unknown'}).",
+                priority="HIGH",
+                recipient_email=user.email,
+            )
+    except Exception:
+        pass
+
     access_token, refresh_token = await auth.create_session(
         user,
-        user_agent=request.headers.get("user-agent"),
-        ip_address=request.client.host if request.client else None,
+        user_agent=req_ua,
+        ip_address=req_ip,
     )
     await db.commit()
 
