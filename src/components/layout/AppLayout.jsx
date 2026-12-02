@@ -3,6 +3,7 @@ import { Outlet, Link } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import NotificationBell from "@/components/notifications/NotificationBell";
 import UserNav from "./UserNav";
+import SiteFooter from "./SiteFooter";
 import crbclEmblem from "@/assets/crbcl-emblem.png";
 
 export default function AppLayout() {
@@ -38,6 +39,7 @@ export default function AppLayout() {
             <Outlet />
           </div>
         </main>
+        <SiteFooter />
       </div>
     </div>
   );

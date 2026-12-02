@@ -60,7 +60,7 @@ export default function Login() {
       // Administrator accounts are directed to the IT Admin portal
       if (isItAdmin) {
         api.auth.logout(false);
-        setError("Administrator accounts cannot sign in through this portal. Please use the IT Admin Portal (/admin/login).");
+        setError("Administrator accounts cannot sign in through this portal. Please use the IT Admin Portal.");
         setLoading(false);
         return;
       }
@@ -114,11 +114,6 @@ export default function Login() {
             Don't have an account?{" "}
             <Link to="/register" className="text-[#8B2626] font-medium hover:underline">
               Create one
-            </Link>
-          </div>
-          <div>
-            <Link to="/admin/login" className="text-muted-foreground hover:text-foreground hover:underline">
-              IT Administrator sign-in &rarr;
             </Link>
           </div>
         </div>

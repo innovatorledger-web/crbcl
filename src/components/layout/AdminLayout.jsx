@@ -1,5 +1,6 @@
 import React, { useState } from "react";
 import { Outlet, Link, useLocation } from "react-router-dom";
+import SiteFooter from "./SiteFooter";
 import { 
   Shield, 
   Cpu, 
@@ -240,6 +241,7 @@ export default function AdminLayout() {
             <Outlet />
           </div>
         </main>
+        <SiteFooter />
       </div>
     </div>
   );
