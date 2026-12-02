@@ -5,7 +5,7 @@ import {
   Calendar, DollarSign, Gift, FileText, AlertTriangle,
   UserCog, MessageCircle, ChevronLeft, ChevronRight,
   Shield, Menu, X, LayoutGrid, Inbox, Clock, Home,
-  CalendarDays, Bell, UserCheck, Receipt, BarChart3, CheckSquare, Truck,
+  CalendarDays, UserCheck, Receipt, BarChart3, CheckSquare, Truck,
   Crown, TrendingUp, Building, ConciergeBell, Landmark, Compass, WifiOff
 } from "lucide-react";
 
@@ -113,7 +113,6 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userM
     { label: "Financial Ledger", icon: BookOpen, path: "/finance/ledger" },
     { label: "Clients", icon: Users, path: "/clients" },
     { label: "Families", icon: Heart, path: "/families" },
-    { label: "Notifications", icon: Bell, path: "/notifications" },
     { label: "Programs", icon: BookOpen, path: "/programs" },
     { label: "Staff Directory", icon: Users, path: "/employees" },
     { label: "Housing Units", icon: Home, path: "/housing" },

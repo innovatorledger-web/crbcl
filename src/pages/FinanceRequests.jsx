@@ -32,7 +32,7 @@ export default function FinanceRequests() {
       if (typeFilter) params.request_type = typeFilter;
       if (statusFilter) params.status = statusFilter;
       const res = await financeApi.getServiceRequests(params);
-      setRequests(res.items || []);
+      setRequests(Array.isArray(res) ? res : (res?.items || []));
     } catch (err) {
       console.error('Failed to load service requests:', err);
       setError('Unable to load service requests.');

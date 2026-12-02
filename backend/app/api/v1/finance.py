@@ -1,9 +1,10 @@
 """Finance, Purchase Orders, Reimbursements, Billing Rates, Invoices & Ledger Router (Phase 10)."""
 
+import io
 import uuid
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -355,3 +356,111 @@ async def get_family_spending(
     db: AsyncSession = Depends(get_db),
 ):
     return await FinanceRepository.get_spending_by_family(db, family_id)
+
+
+async def _build_ledger_items(
+    db: AsyncSession,
+    *,
+    status_filter: str | None = None,
+    limit: int = 500,
+) -> list[dict]:
+    """Combine service requests and invoices into unified financial ledger entries."""
+    requests, _ = await FinanceRepository.get_service_requests(
+        db, status=status_filter, limit=limit, offset=0
+    )
+    invoices, _ = await FinanceRepository.get_invoices(
+        db, status=status_filter, limit=limit, offset=0
+    )
+
+    items: list[dict] = []
+    for req in requests:
+        req_type = getattr(req, "request_type", None) or "PURCHASE_ORDER"
+        items.append(
+            {
+                "id": str(req.id),
+                "record_type": req_type.lower(),
+                "type": req_type,
+                "request_number": getattr(req, "request_number", None),
+                "number": getattr(req, "request_number", None),
+                "title": getattr(req, "title", None) or getattr(req, "description", "") or "Service Request",
+                "vendor_name": getattr(req, "vendor_name", None),
+                "payee_name": getattr(req, "payee_name", None),
+                "status": req.status,
+                "amount": float(getattr(req, "amount", 0) or 0),
+                "total_amount": float(getattr(req, "amount", 0) or 0),
+                "created_at": req.created_at.isoformat() if getattr(req, "created_at", None) else None,
+            }
+        )
+
+    for inv in invoices:
+        items.append(
+            {
+                "id": str(inv.id),
+                "record_type": "invoice",
+                "type": "INVOICE",
+                "invoice_number": getattr(inv, "invoice_number", None),
+                "number": getattr(inv, "invoice_number", None),
+                "title": f"Placement Invoice {getattr(inv, 'invoice_number', '')}".strip(),
+                "vendor_name": None,
+                "payee_name": None,
+                "status": inv.status,
+                "amount": float(getattr(inv, "total_amount", 0) or 0),
+                "total_amount": float(getattr(inv, "total_amount", 0) or 0),
+                "created_at": inv.created_at.isoformat() if getattr(inv, "created_at", None) else None,
+            }
+        )
+
+    items.sort(key=lambda item: item.get("created_at") or "", reverse=True)
+    return items[:limit]
+
+
+@router.get(
+    "/ledger",
+    dependencies=[Depends(require_permission(Permissions.FINANCE_REQUEST_READ))],
+)
+async def get_financial_ledger(
+    status: str | None = None,
+    limit: int = Query(500, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+):
+    items = await _build_ledger_items(db, status_filter=status, limit=limit)
+    return {"items": items, "total": len(items)}
+
+
+@router.get(
+    "/ledger/export",
+    dependencies=[Depends(require_permission(Permissions.FINANCE_REQUEST_READ))],
+)
+async def export_financial_ledger(
+    status: str | None = None,
+    limit: int = Query(500, ge=1, le=1000),
+    db: AsyncSession = Depends(get_db),
+):
+    from openpyxl import Workbook
+
+    items = await _build_ledger_items(db, status_filter=status, limit=limit)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Financial Ledger"
+    ws.append(["Number", "Type", "Title", "Vendor / Payee", "Status", "Amount", "Created At"])
+    for entry in items:
+        ws.append(
+            [
+                entry.get("number") or "",
+                entry.get("type") or "",
+                entry.get("title") or "",
+                entry.get("vendor_name") or entry.get("payee_name") or "",
+                entry.get("status") or "",
+                entry.get("total_amount") or 0,
+                entry.get("created_at") or "",
+            ]
+        )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="crbcl-ledger.xlsx"'},
+    )

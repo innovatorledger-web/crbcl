@@ -34,7 +34,7 @@ export default function FinanceInvoices() {
     try {
       setLoading(true);
       const res = await financeApi.getInvoices();
-      setInvoices(res.items || []);
+      setInvoices(Array.isArray(res) ? res : (res?.items || []));
     } catch (err) {
       console.error('Failed to load invoices:', err);
       setError('Unable to load invoices.');
