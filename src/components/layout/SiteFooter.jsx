@@ -17,12 +17,13 @@ export default function SiteFooter({ variant = "default" }) {
       <div
         className={
           isAuth
-            ? "max-w-md mx-auto flex flex-col sm:flex-row items-center justify-center gap-1.5"
+            ? "max-w-4xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-4"
             : "max-w-[1400px] flex flex-col sm:flex-row items-center justify-between gap-2"
         }
       >
-        <span>Chief Red Bear Children&apos;s Lodge · Family Wellness Platform</span>
-        <span className="font-medium">&copy; Powered by Tetroz</span>
+        <span className="sm:whitespace-nowrap">Chief Red Bear Children&apos;s Lodge · Family Wellness Platform</span>
+        {isAuth && <span className="hidden sm:inline text-[#D6CFCB]">|</span>}
+        <span className="font-medium sm:whitespace-nowrap">&copy; Powered by Tetroz</span>
       </div>
     </footer>
   );
