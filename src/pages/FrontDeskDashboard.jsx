@@ -56,12 +56,14 @@ export default function FrontDeskDashboard() {
   const { user } = useAuth();
   const roles = Array.isArray(user?.roles) ? user.roles : (user?.role ? [user.role] : []);
   const isItAdmin =
-    user?.role === "admin" ||
-    roles.includes("it_admin") ||
-    roles.includes("admin") ||
-    roles.includes("system administrator") ||
-    user?.email === "admin@crbcl.ca" ||
-    String(user?.email || "").toLowerCase().includes("admin");
+    user?.is_verified !== false &&
+    (
+      user?.role === "admin" ||
+      roles.includes("it_admin") ||
+      roles.includes("admin") ||
+      roles.includes("system administrator") ||
+      (user?.email === "admin@crbcl.ca" && Boolean(user?.is_system))
+    );
 
   const [stats, setStats] = useState({
     received_count: 0,

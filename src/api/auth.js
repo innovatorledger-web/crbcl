@@ -10,4 +10,7 @@ export const authApi = {
   resetPassword: (data) => api.auth.resetPassword(data),
   setPin: (pin) => api.auth.setPin(pin),
   getPinStatus: (email) => api.auth.getPinStatus(email),
+  listPublicPositions: () => api.auth.listPublicPositions(),
+  validateInvitation: (token) => api.auth.validateInvitation(token),
+  acceptInvitation: (data) => api.auth.acceptInvitation(data),
 };

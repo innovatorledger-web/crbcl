@@ -2,39 +2,55 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 from datetime import UTC, date
+from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.audit.service import AuditService
+from app.auth.security import hash_password
 from app.core.database import get_db
+from app.core.seed import PERMISSIONS_DATA, ROLE_PERMISSIONS_MAP, ROLES_DATA
 from app.models.board_action import BoardAction, BoardActionHistory
 from app.models.department_update import DepartmentExecutiveUpdate
 from app.models.executive_initiative import (
     ExecutiveInitiative,
     ExecutiveInitiativeHistory,
 )
-from app.models.user import User
+from app.models.role import Permission, Role, RolePermission, UserRole
+from app.models.user import User, UserPreference
 from app.permissions.constants import Permissions
 from app.permissions.dependencies import require_permission
 from app.permissions.service import PermissionService
+from app.repositories.user_repo import UserRepository
 from app.schemas.ceo_dashboard import (
     BoardActionCreate,
     BoardActionDecisionRequest,
     BoardActionHistoryResponse,
     BoardActionResponse,
     BoardActionUpdate,
+    CeoDashboardAccessConfig,
     CeoDashboardFullResponse,
+    ComplianceRiskResponse,
     DepartmentExecutiveUpdateCreate,
     DepartmentExecutiveUpdateResponse,
     ExecutiveInitiativeCreate,
     ExecutiveInitiativeHistoryResponse,
     ExecutiveInitiativeResponse,
     ExecutiveInitiativeUpdate,
+    ExecutiveOfficeAccountCreate,
+    ExecutiveOfficeAccountResponse,
+    ExecutiveOfficeAccountUpdate,
+    FinanceFundingResponse,
+    MeasurableMetric,
+    ServiceDeliveryResponse,
+    WorkforceMetricsResponse,
 )
 from app.services.ceo_dashboard_service import CeoDashboardService
 
@@ -50,6 +66,220 @@ def _history_sort_key(x: Any) -> tuple[float, str]:
     return (ts, str(getattr(x, "id", "")))
 
 router = APIRouter(prefix="/ceo-dashboard", tags=["CEO Dashboard"])
+
+CEO_ACCESS_PREF_KEY = "ceo_access"
+DELEGATED_EXEC_ROLES = ("executive_officer", "executive_assistant")
+ALL_CEO_SECTIONS = (
+    "overview",
+    "initiatives",
+    "board",
+    "updates",
+    "service",
+    "workforce",
+    "finance",
+    "compliance",
+)
+ALL_CEO_ACTIONS = (
+    "create_initiative",
+    "update_initiative",
+    "create_board_action",
+    "record_board_decision",
+    "submit_department_update",
+)
+
+
+def _normalize_ceo_access_payload(
+    *,
+    full_access: bool,
+    sections: list[str] | None,
+    actions: list[str] | None,
+) -> dict[str, Any]:
+    if full_access:
+        return {
+            "full_access": True,
+            "sections": list(ALL_CEO_SECTIONS),
+            "actions": list(ALL_CEO_ACTIONS),
+        }
+    allowed_sections = [s for s in ALL_CEO_SECTIONS if s in set(sections or [])]
+    allowed_actions = [a for a in ALL_CEO_ACTIONS if a in set(actions or [])]
+    return {
+        "full_access": False,
+        "sections": allowed_sections,
+        "actions": allowed_actions,
+    }
+
+
+def _parse_ceo_access_pref(raw_value: str | None) -> dict[str, Any]:
+    if not raw_value:
+        return {"full_access": False, "sections": [], "actions": []}
+    try:
+        parsed = json.loads(raw_value)
+    except Exception:
+        return {"full_access": False, "sections": [], "actions": []}
+    if not isinstance(parsed, dict):
+        return {"full_access": False, "sections": [], "actions": []}
+    return _normalize_ceo_access_payload(
+        full_access=bool(parsed.get("full_access")),
+        sections=parsed.get("sections") if isinstance(parsed.get("sections"), list) else [],
+        actions=parsed.get("actions") if isinstance(parsed.get("actions"), list) else [],
+    )
+
+
+async def _resolve_user_ceo_access(db: AsyncSession, current_user: User) -> CeoDashboardAccessConfig:
+    perm_service = PermissionService(db)
+    user_roles = await perm_service.get_user_roles(current_user.id)
+    if "ceo" in user_roles and current_user.is_active and current_user.is_verified:
+        return CeoDashboardAccessConfig(
+            is_ceo=True,
+            can_manage_executive_office=True,
+            full_access=True,
+            sections=list(ALL_CEO_SECTIONS),
+            actions=list(ALL_CEO_ACTIONS),
+        )
+    if "executive_director" in user_roles or await perm_service.is_super_admin(current_user.id):
+        return CeoDashboardAccessConfig(
+            is_ceo=False,
+            can_manage_executive_office=False,
+            full_access=True,
+            sections=list(ALL_CEO_SECTIONS),
+            actions=list(ALL_CEO_ACTIONS),
+        )
+    if any(r in user_roles for r in DELEGATED_EXEC_ROLES):
+        pref_res = await db.execute(
+            select(UserPreference).where(
+                UserPreference.user_id == current_user.id,
+                UserPreference.key == CEO_ACCESS_PREF_KEY,
+            )
+        )
+        pref = pref_res.scalars().first()
+        cfg = _parse_ceo_access_pref(pref.value if pref else None)
+        return CeoDashboardAccessConfig(
+            is_ceo=False,
+            can_manage_executive_office=False,
+            full_access=bool(cfg["full_access"]),
+            sections=list(cfg["sections"]),
+            actions=list(cfg["actions"]),
+        )
+    return CeoDashboardAccessConfig(
+        is_ceo=False,
+        can_manage_executive_office=False,
+        full_access=False,
+        sections=list(ALL_CEO_SECTIONS),
+        actions=list(ALL_CEO_ACTIONS),
+    )
+
+
+async def _require_verified_ceo(db: AsyncSession, current_user: User) -> None:
+    perm_service = PermissionService(db)
+    user_roles = await perm_service.get_user_roles(current_user.id)
+    if not ("ceo" in user_roles and current_user.is_active and current_user.is_verified):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": {
+                    "code": "CEO_ONLY_REQUIRED",
+                    "message": "Only the Chief Executive Officer can create, edit, or delete Executive Office accounts.",
+                }
+            },
+        )
+
+
+async def _assert_ceo_scope(
+    db: AsyncSession,
+    current_user: User,
+    *,
+    section: str | None = None,
+    action: str | None = None,
+) -> CeoDashboardAccessConfig:
+    access = await _resolve_user_ceo_access(db, current_user)
+    if section and not access.full_access and section not in access.sections:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": {
+                    "code": "CEO_ACCESS_SCOPE_DENIED",
+                    "message": f"Your CEO Dashboard access does not include the '{section}' section.",
+                }
+            },
+        )
+    if action and not access.full_access and action not in access.actions:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": {
+                    "code": "CEO_ACCESS_SCOPE_DENIED",
+                    "message": f"Your CEO Dashboard access does not include the '{action}' control.",
+                }
+            },
+        )
+    return access
+
+
+def _unavailable_metric() -> MeasurableMetric[int]:
+    return MeasurableMetric(value=None, is_available=False, reason="Restricted by CEO delegation scope")
+
+
+def _redact_dashboard_for_scope(
+    full_resp: CeoDashboardFullResponse,
+    access: CeoDashboardAccessConfig,
+) -> CeoDashboardFullResponse:
+    if access.full_access:
+        return full_resp.model_copy(update={"ceo_access": access})
+
+    allowed = set(access.sections)
+    updates: dict[str, Any] = {"ceo_access": access}
+    if "overview" not in allowed:
+        updates["department_health"] = []
+    if "initiatives" not in allowed:
+        updates["active_initiatives"] = []
+    if "board" not in allowed:
+        updates["pending_board_actions"] = []
+    if "updates" not in allowed:
+        updates["recent_department_updates"] = []
+    if "workforce" not in allowed:
+        updates["workforce"] = WorkforceMetricsResponse(
+            total_active_staff=_unavailable_metric(),
+            permanent_staff=_unavailable_metric(),
+            term_staff=_unavailable_metric(),
+            employees_on_leave=_unavailable_metric(),
+            recent_hires=_unavailable_metric(),
+            recent_resignations=_unavailable_metric(),
+            recent_terminations=_unavailable_metric(),
+            total_departures=_unavailable_metric(),
+            staff_by_department={},
+            certification_warnings=_unavailable_metric(),
+        )
+    if "service" not in allowed:
+        updates["service_delivery"] = ServiceDeliveryResponse(
+            protection_active_cases=_unavailable_metric(),
+            children_in_placement=_unavailable_metric(),
+            post_majority_clients=_unavailable_metric(),
+            prevention_families_supported=_unavailable_metric(),
+            active_resource_homes=_unavailable_metric(),
+            available_beds=_unavailable_metric(),
+            resource_recruitment_pipeline=_unavailable_metric(),
+            active_programs=_unavailable_metric(),
+            total_program_enrollment=_unavailable_metric(),
+        )
+    if "finance" not in allowed:
+        updates["finance"] = FinanceFundingResponse(
+            total_allocated=Decimal("0"),
+            total_spent=Decimal("0"),
+            total_remaining=Decimal("0"),
+            active_grants_count=0,
+            pending_financial_approvals_count=0,
+            pending_approvals_total_amount=Decimal("0"),
+            spending_by_program=[],
+        )
+    if "compliance" not in allowed:
+        updates["compliance_risk"] = ComplianceRiskResponse(
+            total_exceptions=0,
+            critical_exceptions=0,
+            high_exceptions=0,
+            items=[],
+        )
+        updates["critical_dates"] = []
+    return full_resp.model_copy(update=updates)
 
 
 async def _assert_department_scope(
@@ -101,7 +331,9 @@ async def get_ceo_dashboard(
     current_user: User = Depends(require_permission(Permissions.EXECUTIVE_DASHBOARD_READ)),
 ) -> CeoDashboardFullResponse:
     """Retrieve live organization-wide executive command centre metrics."""
-    return await CeoDashboardService.get_full_dashboard(db, reporting_period=reporting_period)
+    access = await _resolve_user_ceo_access(db, current_user)
+    full_resp = await CeoDashboardService.get_full_dashboard(db, reporting_period=reporting_period)
+    return _redact_dashboard_for_scope(full_resp, access)
 
 
 # ── Strategic Initiatives ─────────────────────────────────────────────────────
@@ -118,6 +350,7 @@ async def list_initiatives(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.EXECUTIVE_INITIATIVE_READ)),
 ) -> list[ExecutiveInitiativeResponse]:
+    await _assert_ceo_scope(db, current_user, section="initiatives")
     query = (
         select(ExecutiveInitiative)
         .where(ExecutiveInitiative.deleted_at.is_(None))
@@ -196,6 +429,7 @@ async def create_initiative(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.EXECUTIVE_INITIATIVE_WRITE)),
 ) -> ExecutiveInitiativeResponse:
+    await _assert_ceo_scope(db, current_user, action="create_initiative")
     await _assert_department_scope(db, current_user, data.department)
     init = await CeoDashboardService.create_initiative(db, data, current_user.id)
     # Reload with relations
@@ -263,6 +497,7 @@ async def update_initiative(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.EXECUTIVE_INITIATIVE_WRITE)),
 ) -> ExecutiveInitiativeResponse:
+    await _assert_ceo_scope(db, current_user, action="update_initiative")
     await _assert_department_scope(db, current_user, data.department)
     try:
         init = await CeoDashboardService.update_initiative(db, initiative_id, data, current_user.id)
@@ -341,6 +576,7 @@ async def list_board_actions(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.BOARD_ACTION_READ)),
 ) -> list[BoardActionResponse]:
+    await _assert_ceo_scope(db, current_user, section="board")
     query = (
         select(BoardAction)
         .where(BoardAction.deleted_at.is_(None))
@@ -425,6 +661,7 @@ async def create_board_action(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.BOARD_ACTION_WRITE)),
 ) -> BoardActionResponse:
+    await _assert_ceo_scope(db, current_user, action="create_board_action")
     await _assert_department_scope(db, current_user, data.originating_department)
     perm_service = PermissionService(db)
     can_publish = await perm_service.user_has_permission(
@@ -504,6 +741,7 @@ async def update_board_action(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.BOARD_ACTION_WRITE)),
 ) -> BoardActionResponse:
+    await _assert_ceo_scope(db, current_user, action="create_board_action")
     if data.is_governance_ready is not None:
         perm_service = PermissionService(db)
         can_publish = await perm_service.user_has_permission(
@@ -595,6 +833,7 @@ async def record_board_decision(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.BOARD_ACTION_WRITE)),
 ) -> BoardActionResponse:
+    await _assert_ceo_scope(db, current_user, action="record_board_decision")
     try:
         ba = await CeoDashboardService.record_board_decision(db, action_id, data, current_user.id)
     except ValueError as err:
@@ -678,6 +917,7 @@ async def list_department_updates(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.DEPARTMENT_UPDATE_READ)),
 ) -> list[DepartmentExecutiveUpdateResponse]:
+    await _assert_ceo_scope(db, current_user, section="updates")
     query = (
         select(DepartmentExecutiveUpdate)
         .where(DepartmentExecutiveUpdate.deleted_at.is_(None))
@@ -742,6 +982,7 @@ async def submit_department_update(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.DEPARTMENT_UPDATE_WRITE)),
 ) -> DepartmentExecutiveUpdateResponse:
+    await _assert_ceo_scope(db, current_user, action="submit_department_update")
     await _assert_department_scope(db, current_user, data.department)
     u = await CeoDashboardService.submit_department_update(db, data, current_user.id)
     stmt = (
@@ -783,3 +1024,278 @@ async def submit_department_update(
         created_at=full_u.created_at,
         updated_at=full_u.updated_at,
     )
+
+
+# ── CEO-Only Executive Office Account & Access Management ─────────────────────
+
+
+async def _ensure_exec_office_role_ready(db: AsyncSession, role_key: str) -> Role:
+    """Ensure the delegated Executive Office Role and its RolePermissions exist in DB."""
+    role_res = await db.execute(select(Role).where(Role.key == role_key))
+    role_obj = role_res.scalars().first()
+    if not role_obj:
+        meta = next((r for r in ROLES_DATA if r["key"] == role_key), None)
+        role_obj = Role(
+            key=role_key,
+            name=meta["name"] if meta else role_key.replace("_", " ").title(),
+            description=meta["description"] if meta else "",
+            is_system=True,
+            is_active=True,
+        )
+        db.add(role_obj)
+        await db.flush()
+
+    existing_rp_res = await db.execute(
+        select(RolePermission.permission_id).where(RolePermission.role_id == role_obj.id)
+    )
+    existing_perm_ids = set(existing_rp_res.scalars().all())
+
+    for perm in ROLE_PERMISSIONS_MAP.get(role_key, []):
+        perm_key = perm.value if hasattr(perm, "value") else str(perm)
+        perm_res = await db.execute(select(Permission).where(Permission.key == perm_key))
+        perm_obj = perm_res.scalars().first()
+        if not perm_obj:
+            perm_meta = next((p for p in PERMISSIONS_DATA if p["key"] == perm), None)
+            perm_obj = Permission(
+                key=perm_key,
+                name=perm_meta["name"] if perm_meta else perm_key,
+                category=perm_meta.get("category", "general") if perm_meta else "general",
+                is_active=True,
+            )
+            db.add(perm_obj)
+            await db.flush()
+        if perm_obj.id not in existing_perm_ids:
+            db.add(RolePermission(role_id=role_obj.id, permission_id=perm_obj.id))
+            existing_perm_ids.add(perm_obj.id)
+
+    await db.flush()
+    return role_obj
+
+
+def _build_exec_office_response(user_obj: User) -> ExecutiveOfficeAccountResponse:
+    role_keys = [
+        ur.role.key
+        for ur in (user_obj.roles or [])
+        if ur.role and ur.role.is_active and ur.role.key in DELEGATED_EXEC_ROLES
+    ]
+    role_key = role_keys[0] if role_keys else DELEGATED_EXEC_ROLES[0]
+    pref = next((p for p in (user_obj.preferences or []) if p.key == CEO_ACCESS_PREF_KEY), None)
+    cfg = _parse_ceo_access_pref(pref.value if pref else None)
+    return ExecutiveOfficeAccountResponse(
+        id=user_obj.id,
+        email=user_obj.email,
+        full_name=user_obj.full_name,
+        role_key=role_key,
+        position=user_obj.position,
+        department=user_obj.department,
+        is_active=bool(user_obj.is_active),
+        full_access=bool(cfg["full_access"]),
+        sections=list(cfg["sections"]),
+        actions=list(cfg["actions"]),
+        created_at=user_obj.created_at,
+    )
+
+
+@router.get(
+    "/executive-office/accounts",
+    response_model=list[ExecutiveOfficeAccountResponse],
+    summary="List CEO-delegated Associate Executive Officer and Executive Assistant accounts",
+)
+async def list_executive_office_accounts(
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.EXECUTIVE_DASHBOARD_READ)),
+) -> list[ExecutiveOfficeAccountResponse]:
+    await _require_verified_ceo(db, current_user)
+    stmt = (
+        select(User)
+        .join(UserRole, UserRole.user_id == User.id)
+        .join(Role, Role.id == UserRole.role_id)
+        .where(
+            User.deleted_at.is_(None),
+            Role.key.in_(DELEGATED_EXEC_ROLES),
+        )
+        .options(
+            selectinload(User.roles).selectinload(UserRole.role),
+            selectinload(User.preferences),
+        )
+        .order_by(User.created_at.desc())
+        .distinct()
+    )
+    res = await db.execute(stmt)
+    users = res.scalars().all()
+    return [_build_exec_office_response(u) for u in users]
+
+
+@router.post(
+    "/executive-office/accounts",
+    response_model=ExecutiveOfficeAccountResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create an Associate Executive Officer or Executive Assistant account (CEO only)",
+)
+async def create_executive_office_account(
+    payload: ExecutiveOfficeAccountCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.EXECUTIVE_DASHBOARD_READ)),
+) -> ExecutiveOfficeAccountResponse:
+    await _require_verified_ceo(db, current_user)
+    repo = UserRepository(db)
+    normalized = payload.email.strip().lower()
+    existing = await repo.list(filters={"email_normalized": normalized})
+    if existing[0]:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"error": {"code": "EMAIL_EXISTS", "message": "User with this email already exists"}},
+        )
+
+    await _ensure_exec_office_role_ready(db, payload.role_key)
+    position_title = (
+        "Associate Executive Officer"
+        if payload.role_key == "executive_officer"
+        else "Executive Assistant"
+    )
+    dept_name = "Executive" if payload.role_key == "executive_officer" else "Executive Administration"
+
+    new_user = await repo.create(
+        email=payload.email.strip(),
+        email_normalized=normalized,
+        password_hash=hash_password(payload.password),
+        full_name=payload.full_name.strip(),
+        department=dept_name,
+        position=position_title,
+        is_active=True,
+        is_verified=True,
+        created_by=current_user.id,
+        updated_by=current_user.id,
+    )
+    await repo.assign_roles(new_user.id, [payload.role_key], assigned_by=current_user.id)
+
+    cfg = _normalize_ceo_access_payload(
+        full_access=payload.full_access,
+        sections=payload.sections,
+        actions=payload.actions,
+    )
+    db.add(UserPreference(user_id=new_user.id, key=CEO_ACCESS_PREF_KEY, value=json.dumps(cfg)))
+
+    audit = AuditService(db)
+    await audit.log_event(
+        event_type="EXECUTIVE_OFFICE_ACCOUNT_CREATED",
+        user_id=current_user.id,
+        entity_type="user",
+        entity_id=new_user.id,
+        after_data={"role_key": payload.role_key, "position": position_title, "ceo_access": cfg},
+    )
+    created_id = new_user.id
+    await db.commit()
+    db.expire_all()
+    fresh = await repo.get_with_roles_and_teams(created_id)
+    return _build_exec_office_response(fresh)
+
+
+@router.patch(
+    "/executive-office/accounts/{user_id}",
+    response_model=ExecutiveOfficeAccountResponse,
+    summary="Edit Executive Office account visibility and controls (CEO only)",
+)
+async def update_executive_office_account(
+    user_id: uuid.UUID,
+    payload: ExecutiveOfficeAccountUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.EXECUTIVE_DASHBOARD_READ)),
+) -> ExecutiveOfficeAccountResponse:
+    await _require_verified_ceo(db, current_user)
+    repo = UserRepository(db)
+    target = await repo.get_with_roles_and_teams(user_id)
+    if not target or target.deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "USER_NOT_FOUND", "message": "Executive Office account not found"}},
+        )
+    target_roles = {ur.role.key for ur in (target.roles or []) if ur.role and ur.role.is_active}
+    if "ceo" in target_roles or not (target_roles & set(DELEGATED_EXEC_ROLES)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": {"code": "NOT_EXECUTIVE_OFFICE_ACCOUNT", "message": "Target account is not a delegated AEO or Executive Assistant account"}},
+        )
+
+    update_fields: dict[str, Any] = {"updated_by": current_user.id}
+    if payload.full_name is not None:
+        update_fields["full_name"] = payload.full_name.strip()
+    if payload.is_active is not None:
+        update_fields["is_active"] = payload.is_active
+    await repo.update(target, **update_fields)
+
+    if payload.full_access is not None or payload.sections is not None or payload.actions is not None:
+        pref_res = await db.execute(
+            select(UserPreference).where(
+                UserPreference.user_id == target.id,
+                UserPreference.key == CEO_ACCESS_PREF_KEY,
+            )
+        )
+        pref = pref_res.scalars().first()
+        current_cfg = _parse_ceo_access_pref(pref.value if pref else None)
+        next_cfg = _normalize_ceo_access_payload(
+            full_access=payload.full_access if payload.full_access is not None else bool(current_cfg["full_access"]),
+            sections=payload.sections if payload.sections is not None else list(current_cfg["sections"]),
+            actions=payload.actions if payload.actions is not None else list(current_cfg["actions"]),
+        )
+        raw_val = json.dumps(next_cfg)
+        if pref:
+            pref.value = raw_val
+        else:
+            db.add(UserPreference(user_id=target.id, key=CEO_ACCESS_PREF_KEY, value=raw_val))
+
+    audit = AuditService(db)
+    await audit.log_event(
+        event_type="EXECUTIVE_OFFICE_ACCESS_UPDATED",
+        user_id=current_user.id,
+        entity_type="user",
+        entity_id=target.id,
+        after_data=payload.model_dump(exclude_unset=True),
+    )
+    await db.commit()
+    db.expire_all()
+    fresh = await repo.get_with_roles_and_teams(user_id)
+    return _build_exec_office_response(fresh)
+
+
+@router.delete(
+    "/executive-office/accounts/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    response_class=Response,
+    summary="Delete an Associate Executive Officer or Executive Assistant account (CEO only)",
+)
+async def delete_executive_office_account(
+    user_id: uuid.UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_permission(Permissions.EXECUTIVE_DASHBOARD_READ)),
+) -> Response:
+    await _require_verified_ceo(db, current_user)
+    if user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "CANNOT_DELETE_SELF", "message": "Cannot delete your own CEO account"}},
+        )
+    repo = UserRepository(db)
+    target = await repo.get_with_roles_and_teams(user_id)
+    if not target or target.deleted_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "USER_NOT_FOUND", "message": "Executive Office account not found"}},
+        )
+    target_roles = {ur.role.key for ur in (target.roles or []) if ur.role and ur.role.is_active}
+    if "ceo" in target_roles or not (target_roles & set(DELEGATED_EXEC_ROLES)):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": {"code": "NOT_EXECUTIVE_OFFICE_ACCOUNT", "message": "Target account is not a delegated AEO or Executive Assistant account"}},
+        )
+    await repo.soft_delete(target)
+    audit = AuditService(db)
+    await audit.log_event(
+        event_type="EXECUTIVE_OFFICE_ACCOUNT_DELETED",
+        user_id=current_user.id,
+        entity_type="user",
+        entity_id=target.id,
+        after_data={"deleted_user_email": target.email},
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

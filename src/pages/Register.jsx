@@ -4,18 +4,23 @@ import { api } from "@/api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { UserPlus, Mail, Lock, Eye, EyeOff, Loader2, User, Building2 } from "lucide-react";
+import { UserPlus, Mail, Lock, Eye, EyeOff, Loader2, User, Building2, Briefcase } from "lucide-react";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import AuthLayout from "@/components/auth/AuthLayout";
 import GoogleIcon from "@/components/icons/GoogleIcon";
 import { toast } from "@/components/ui/use-toast";
 import { DEPARTMENTS } from "@/constants/departments";
-import { ROLES } from "@/constants/roles";
+import { PUBLIC_SIGNUP_POSITIONS } from "@/constants/positions";
+import { SIGNUP_ROLES } from "@/constants/roles";
+
+// Policy accounts are administrator-provisioned only and cannot be self-registered
+const SIGNUP_DEPARTMENTS = DEPARTMENTS.filter((d) => d !== "Policy & Data" && d !== "Policy");
 
 export default function Register() {
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [department, setDepartment] = useState("");
+  const [position, setPosition] = useState("");
   const [requestedRole, setRequestedRole] = useState("caseworker");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -46,6 +51,7 @@ export default function Register() {
         firstName,
         lastName,
         department,
+        position,
         requestedRole,
       });
       setShowOtp(true);
@@ -231,9 +237,33 @@ export default function Register() {
               required
             >
               <option value="" disabled>Select Department / Work Area...</option>
-              {DEPARTMENTS.map((dept) => (
+              {SIGNUP_DEPARTMENTS.map((dept) => (
                 <option key={dept} value={dept}>
                   {dept}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Staff Position / Job Title (Directory Metadata Only) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between">
+            <Label htmlFor="position">Staff Position / Job Title</Label>
+            <span className="text-[11px] text-muted-foreground">Optional directory title</span>
+          </div>
+          <div className="relative">
+            <Briefcase className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" aria-hidden="true" />
+            <select
+              id="position"
+              value={position}
+              onChange={(e) => setPosition(e.target.value)}
+              className="flex h-12 w-full rounded-md border border-input bg-background pl-10 pr-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <option value="">Select Position / Job Title (Optional)...</option>
+              {PUBLIC_SIGNUP_POSITIONS.map((posTitle) => (
+                <option key={posTitle} value={posTitle}>
+                  {posTitle}
                 </option>
               ))}
             </select>
@@ -255,7 +285,7 @@ export default function Register() {
               className="flex h-12 w-full rounded-md border border-input bg-background pl-10 pr-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
               required
             >
-              {ROLES.map((r) => (
+              {SIGNUP_ROLES.map((r) => (
                 <option key={r.key} value={r.key}>
                   {r.label}
                 </option>
@@ -263,7 +293,7 @@ export default function Register() {
             </select>
           </div>
           <p className="text-[11px] text-muted-foreground">
-            Select your staff position (e.g. Front Desk, Office Coordinator, Caseworker, Supervisor). Role selection is reviewed and approved by an IT Administrator.
+            Submitting a role request does not grant system roles, permissions, or dashboard access. Your request is reviewed and explicitly approved by an IT Administrator.
           </p>
         </div>
 

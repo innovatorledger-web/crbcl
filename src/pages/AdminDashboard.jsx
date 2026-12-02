@@ -27,7 +27,7 @@ import EditUserDialog from "@/components/admin/EditUserDialog";
 import { toast } from "@/components/ui/use-toast";
 import { usersApi } from "@/api/users";
 import DashboardControlCentre from "@/components/admin/DashboardControlCentre";
-import { ROLES as AVAILABLE_ROLES } from "@/constants/roles";
+import { useAdminRoles } from "@/hooks/useAdminRoles";
 
 const ALL_STAFF_DASHBOARDS = [
   {
@@ -275,6 +275,7 @@ export default function AdminDashboard() {
   const [deleting, setDeleting] = useState(false);
   const [approvingId, setApprovingId] = useState(null);
   const [decliningId, setDecliningId] = useState(null);
+  const [resendingId, setResendingId] = useState(null);
   const [selectedRole, setSelectedRole] = useState({});
   const [error, setError] = useState("");
   const [systemHealth, setSystemHealth] = useState(null);
@@ -282,20 +283,23 @@ export default function AdminDashboard() {
   const [exporting, setExporting] = useState(false);
   const [dashboardsSearch, setDashboardsSearch] = useState("");
   const [dashboardsCategory, setDashboardsCategory] = useState("All");
+  const { roles: availableRoles, rolesLoading, rolesError, rolesAuthError, retry: retryRoles } = useAdminRoles(
+    isAuthorized === true && activeTab === "pending"
+  );
 
   useEffect(() => {
     const checkAdminAccess = (currentUser) => {
-      if (!currentUser) return false;
+      if (!currentUser || currentUser.is_verified === false) return false;
       const roles = Array.isArray(currentUser.roles) ? currentUser.roles : (currentUser.role ? [currentUser.role] : []);
       const normalizedRoles = roles
         .map((r) => (typeof r === "string" ? r : (r?.key || r?.name || r?.role || "")))
-        .map((r) => String(r).toLowerCase().trim());
+        .map((r) => String(r).toLowerCase().trim())
+        .filter(Boolean);
       const email = String(currentUser.email || "").toLowerCase().trim();
       const perms = Array.isArray(currentUser.permissions) ? currentUser.permissions : [];
 
       return (
-        email === "admin@crbcl.ca" ||
-        email.includes("admin") ||
+        (email === "admin@crbcl.ca" && Boolean(currentUser.is_system)) ||
         currentUser.role === "admin" ||
         currentUser.role === "it_admin" ||
         normalizedRoles.includes("admin") ||
@@ -319,7 +323,7 @@ export default function AdminDashboard() {
     }
 
     api.auth.me().then((u) => {
-      if (checkAdminAccess(u) || checkAdminAccess(localUser)) {
+      if (checkAdminAccess(u)) {
         setIsAuthorized(true);
       } else {
         setIsAuthorized(false);
@@ -362,14 +366,28 @@ export default function AdminDashboard() {
   }, [loadUsers, checkHealth]);
 
   const handleApprove = async (userId) => {
-    const pendingTarget = users.find((u) => u.id === userId);
-    const roleKey = selectedRole[userId] || pendingTarget?.requested_role || "caseworker";
+    const roleKey = selectedRole[userId];
+    if (
+      rolesLoading ||
+      rolesError ||
+      !roleKey ||
+      !availableRoles.some((r) => r.key === roleKey)
+    ) {
+      toast({
+        title: "Role Selection Required",
+        description:
+          rolesError ||
+          "Please wait for the server role catalog and select a valid canonical role before approving this user.",
+        variant: "destructive",
+      });
+      return;
+    }
     setApprovingId(userId);
     try {
-      await api.patch(`/api/v1/users/${userId}/approve?role_key=${roleKey}`);
+      await api.patch(`/api/v1/users/${userId}/approve?role_key=${encodeURIComponent(roleKey)}`);
       toast({
         title: "User Approved",
-        description: `User has been approved with role: ${roleKey.replace("_", " ")}`,
+        description: `User has been approved with role: ${roleKey.replace(/_/g, " ")}`,
       });
       await loadUsers();
     } catch (err) {
@@ -400,6 +418,32 @@ export default function AdminDashboard() {
       });
     } finally {
       setDecliningId(null);
+    }
+  };
+
+  const handleResendInvite = async (u) => {
+    setResendingId(u.id);
+    try {
+      await api.post("/api/v1/users/invitations", {
+        email: u.email,
+        full_name: u.full_name || u.email.split("@")[0],
+        position: u.position || null,
+        department: u.department || null,
+        resend: true,
+      });
+      toast({
+        title: "Invitation Re-Sent",
+        description: `A fresh single-use setup link was sent to ${u.email}. Previous links are invalidated.`,
+      });
+      await loadUsers();
+    } catch (err) {
+      toast({
+        title: "Invitation Not Sent",
+        description: err.data?.error?.message || err.message || "Could not resend invitation.",
+        variant: "destructive",
+      });
+    } finally {
+      setResendingId(null);
     }
   };
 
@@ -467,6 +511,7 @@ export default function AdminDashboard() {
     return (
       (u.email || "").toLowerCase().includes(q) ||
       (u.full_name || "").toLowerCase().includes(q) ||
+      (u.position || "").toLowerCase().includes(q) ||
       (u.department || "").toLowerCase().includes(q) ||
       JSON.stringify(u.roles || []).toLowerCase().includes(q)
     );
@@ -730,6 +775,9 @@ export default function AdminDashboard() {
                           <div className="font-semibold text-foreground">
                             {u.full_name || <span className="text-muted-foreground italic">Unassigned</span>}
                           </div>
+                          {u.position && (
+                            <div className="text-xs text-muted-foreground">{u.position}</div>
+                          )}
                           {isSuperAdmin && (
                             <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium">Primary IT Administrator</span>
                           )}
@@ -803,6 +851,32 @@ export default function AdminDashboard() {
             </div>
           </div>
 
+          {rolesError && (
+            <div
+              role="alert"
+              data-testid="pending-roles-error"
+              className="p-4 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-sm flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-2">
+                <AlertCircle className="w-5 h-5 flex-shrink-0" />
+                <span>{rolesError}</span>
+              </div>
+              {!rolesAuthError && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={retryRoles}
+                  disabled={rolesLoading}
+                  className="shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 mr-1.5 ${rolesLoading ? "animate-spin" : ""}`} />
+                  Retry
+                </Button>
+              )}
+            </div>
+          )}
+
           <div className="bg-card border border-border rounded-xl overflow-hidden shadow-sm">
             {loading ? (
               <div className="flex items-center justify-center py-16">
@@ -833,7 +907,19 @@ export default function AdminDashboard() {
                     {pendingUsers.map((u) => (
                       <tr key={u.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-4 py-3 font-semibold text-foreground">
-                          {u.full_name || <span className="text-muted-foreground italic">Pending Name</span>}
+                          <div>{u.full_name || <span className="text-muted-foreground italic">Pending Name</span>}</div>
+                          {u.position && (
+                            <div className="text-xs font-normal text-muted-foreground">{u.position}</div>
+                          )}
+                          {u.invitation_pending ? (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20">
+                              Invitation Pending Setup
+                            </span>
+                          ) : u.is_verified && (!u.roles || u.roles.length === 0) ? (
+                            <span className="inline-block mt-1 px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
+                              Verified • Role Pending
+                            </span>
+                          ) : null}
                         </td>
                         <td className="px-4 py-3 text-muted-foreground font-mono text-xs">
                           {u.email}
@@ -846,16 +932,25 @@ export default function AdminDashboard() {
                         </td>
                         <td className="px-4 py-3">
                           <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20">
-                            {u.requested_role ? u.requested_role.replace("_", " ").toUpperCase() : "CASEWORKER"}
+                            {u.requested_role ? u.requested_role.replace(/_/g, " ").toUpperCase() : "NONE SPECIFIED"}
                           </span>
                         </td>
                         <td className="px-4 py-3">
                           <select
-                            value={selectedRole[u.id] || u.requested_role || "caseworker"}
+                            aria-label={`Assign role for ${u.full_name || u.email}`}
+                            value={selectedRole[u.id] || ""}
+                            disabled={rolesLoading || Boolean(rolesError) || availableRoles.length === 0}
                             onChange={(e) => setSelectedRole({ ...selectedRole, [u.id]: e.target.value })}
-                            className="h-9 rounded-md border border-input bg-background px-3 py-1 text-xs focus:ring-2 focus:ring-primary font-medium"
+                            className="h-9 rounded-md border border-input bg-background px-3 py-1 text-xs focus:ring-2 focus:ring-primary font-medium disabled:opacity-50"
                           >
-                            {AVAILABLE_ROLES.map((r) => (
+                            <option value="">
+                              {rolesLoading
+                                ? "Loading roles..."
+                                : rolesError || availableRoles.length === 0
+                                  ? "Role catalog unavailable"
+                                  : "Select role to assign..."}
+                            </option>
+                            {availableRoles.map((r) => (
                               <option key={r.key} value={r.key}>
                                 {r.label}
                               </option>
@@ -864,10 +959,36 @@ export default function AdminDashboard() {
                         </td>
                         <td className="px-4 py-3 text-right">
                           <div className="flex items-center justify-end gap-2">
+                            {u.invitation_pending && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-8"
+                                disabled={resendingId === u.id || approvingId === u.id || decliningId === u.id}
+                                onClick={() => handleResendInvite(u)}
+                              >
+                                {resendingId === u.id ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" />
+                                ) : (
+                                  <RefreshCw className="w-3.5 h-3.5 mr-1" />
+                                )}
+                                Resend Invite
+                              </Button>
+                            )}
                             <Button
                               size="sm"
                               className="bg-emerald-600 hover:bg-emerald-700 text-white font-medium h-8"
-                              disabled={approvingId === u.id || decliningId === u.id}
+                              title={u.invitation_pending ? "Staff member must complete email invitation setup first" : undefined}
+                              disabled={
+                                Boolean(u.invitation_pending) ||
+                                approvingId === u.id ||
+                                decliningId === u.id ||
+                                rolesLoading ||
+                                !selectedRole[u.id] ||
+                                !availableRoles.some((r) => r.key === selectedRole[u.id]) ||
+                                Boolean(rolesError) ||
+                                availableRoles.length === 0
+                              }
                               onClick={() => handleApprove(u.id)}
                             >
                               {approvingId === u.id ? (

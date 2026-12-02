@@ -7,6 +7,9 @@ import PageHeader from "@/components/shared/PageHeader";
 import StatusBadge from "@/components/shared/StatusBadge";
 import StatCard from "@/components/shared/StatCard";
 import PreventionHealingWorkspace from "@/components/prevention_healing/PreventionHealingWorkspace";
+import PostMajorityMonthlyReportDialog from "@/components/post_majority/PostMajorityMonthlyReportDialog";
+import { Button } from "@/components/ui/button";
+import { FileText } from "lucide-react";
 import { TEAMS } from "./Teams";
 
 const CHART_COLORS = ["hsl(4,60%,38%)", "hsl(36,70%,52%)", "hsl(152,45%,35%)", "hsl(220,50%,45%)", "hsl(280,45%,45%)"];
@@ -58,6 +61,7 @@ export default function TeamDashboard() {
   const [data, setData] = useState({ cases: [], clients: [], families: [], programs: [], funding: [], donations: [], employees: [], incidents: [], appointments: [], documents: [] });
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState(getStoredUser);
+  const [showReportDialog, setShowReportDialog] = useState(false);
 
   useEffect(() => {
     api.auth.me().then((u) => {
@@ -82,8 +86,7 @@ export default function TeamDashboard() {
   const permissions = Array.isArray(currentUser?.permissions) ? currentUser.permissions.map((p) => String(p).toLowerCase()) : [];
 
   const isAdminOrExecutive =
-    email === "admin@crbcl.ca" ||
-    email.includes("admin") ||
+    (email === "admin@crbcl.ca" && currentUser?.is_verified !== false && Boolean(currentUser?.is_system)) ||
     roles.includes("admin") ||
     roles.includes("it_admin") ||
     roles.includes("administrator") ||
@@ -239,9 +242,26 @@ export default function TeamDashboard() {
       </div>
 
       {/* Responsibilities banner */}
-      <div className={`${team.color} rounded-xl p-4 text-white`}>
+      <div className={`${team.color} rounded-xl p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
         <p className="text-sm font-medium opacity-90">{team.responsibilities}</p>
+        {teamId === 22 && (
+          <Button
+            size="sm"
+            onClick={() => setShowReportDialog(true)}
+            className="bg-white text-indigo-950 hover:bg-white/90 font-semibold shadow-sm shrink-0"
+          >
+            <FileText className="w-4 h-4 mr-1.5" /> Complete Monthly Statistics
+          </Button>
+        )}
       </div>
+
+      {teamId === 22 && (
+        <PostMajorityMonthlyReportDialog
+          open={showReportDialog}
+          onOpenChange={setShowReportDialog}
+          staffName={currentUser?.full_name || ""}
+        />
+      )}
 
       {/* Stat Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

@@ -8,6 +8,23 @@ from datetime import datetime
 from pydantic import BaseModel, EmailStr, Field, validator
 
 from app.constants.department import DEPARTMENTS
+from app.constants.position import normalize_position
+from app.constants.role import validate_canonical_role_keys
+
+
+class PositionOptionResponse(BaseModel):
+    title: str
+    divisions: list[str] = []
+    workbook_departments: list[str] = []
+    is_policy_only: bool = False
+
+
+class RoleOptionResponse(BaseModel):
+    key: str
+    name: str
+    label: str
+    description: str
+    department_restrictions: list[str] | None = None
 
 
 class UserCreate(BaseModel):
@@ -15,6 +32,7 @@ class UserCreate(BaseModel):
     password: str = Field(min_length=8)
     full_name: str = Field(min_length=1, max_length=255)
     department: str | None = None
+    position: str | None = Field(default=None, max_length=150)
     role_keys: list[str] = Field(default_factory=list)
     team_ids: list[uuid.UUID] = Field(default_factory=list)
 
@@ -25,16 +43,48 @@ class UserCreate(BaseModel):
             raise ValueError("Invalid department")
         return v
 
+    @validator("position")
+    def position_must_be_known(cls, v):
+        return normalize_position(v)
+
+    @validator("role_keys")
+    def role_keys_must_be_canonical(cls, v):
+        return validate_canonical_role_keys(v, allow_empty=False)
+
 class UserUpdate(BaseModel):
     full_name: str | None = None
     display_name: str | None = None
     phone: str | None = None
     department: str | None = None
+    position: str | None = Field(default=None, max_length=150)
     is_active: bool | None = None
     role: str | None = None
     role_keys: list[str] | None = None
     team_access: list[str] | None = None
     team_ids: list[uuid.UUID] | None = None
+
+    @validator("department")
+    def department_must_be_known(cls, v):
+        if v is not None and v not in DEPARTMENTS:
+            raise ValueError("Invalid department")
+        return v
+
+    @validator("position")
+    def position_must_be_known(cls, v):
+        return normalize_position(v)
+
+    @validator("role")
+    def role_must_be_canonical(cls, v):
+        if v is None:
+            return v
+        validated = validate_canonical_role_keys([v], allow_empty=False)
+        return validated[0]
+
+    @validator("role_keys")
+    def role_keys_must_be_canonical(cls, v):
+        if v is None:
+            return v
+        return validate_canonical_role_keys(v, allow_empty=False)
 
 
 class UserResponse(BaseModel):
@@ -44,15 +94,52 @@ class UserResponse(BaseModel):
     display_name: str | None = None
     phone: str | None = None
     department: str | None = None
+    position: str | None = None
     is_active: bool
     is_verified: bool
     roles: list[str] = []
     team_access: list[str] = []
     requested_role: str | None = None
+    invitation_pending: bool = False
     created_at: datetime
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class UserInvitationCreateRequest(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=255)
+    position: str | None = Field(default=None, max_length=150)
+    department: str | None = None
+    role_keys: list[str] = Field(default_factory=list)
+    team_access: list[str] = Field(default_factory=list)
+    team_ids: list[uuid.UUID] = Field(default_factory=list)
+    expires_in_hours: int = Field(default=48, ge=1, le=168)
+    resend: bool = False
+
+    @validator("department")
+    def department_must_be_known(cls, v):
+        if v is not None and v not in DEPARTMENTS:
+            raise ValueError("Invalid department")
+        return v
+
+    @validator("position")
+    def position_must_be_known(cls, v):
+        return normalize_position(v)
+
+    @validator("role_keys")
+    def role_keys_must_be_canonical(cls, v):
+        return validate_canonical_role_keys(v, allow_empty=True)
+
+
+class UserInvitationResponse(BaseModel):
+    invitation_id: uuid.UUID
+    user: UserResponse
+    expires_at: datetime
+    email_sent: bool = True
+    role_pending: bool = True
+    message: str
 
 
 class AppearancePreferences(BaseModel):

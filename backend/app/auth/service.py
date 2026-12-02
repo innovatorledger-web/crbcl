@@ -186,6 +186,7 @@ class AuthService:
         full_name: str = "",
         requested_role: str | None = None,
         department: str | None = None,
+        position: str | None = None,
     ) -> User:
         """Create a new pending user account and record requested role.
 
@@ -200,6 +201,7 @@ class AuthService:
             password_hash=hash_password(password),
             full_name=full_name,
             department=department,
+            position=position,
             is_active=True,
             is_verified=False,
         )

@@ -45,7 +45,11 @@ class UserRepository(BaseRepository[User]):
 
         if query_text:
             search_pattern = f"%{query_text}%"
-            query = query.where(User.email.ilike(search_pattern) | User.full_name.ilike(search_pattern))
+            query = query.where(
+                User.email.ilike(search_pattern)
+                | User.full_name.ilike(search_pattern)
+                | User.position.ilike(search_pattern)
+            )
 
         count_query = select(func.count()).select_from(query.subquery())
         total = (await self.db.execute(count_query)).scalar_one()
@@ -63,7 +67,11 @@ class UserRepository(BaseRepository[User]):
         query = select(User).where(User.deleted_at.is_(None))
         if query_text:
             search_pattern = f"%{query_text}%"
-            query = query.where(User.email.ilike(search_pattern) | User.full_name.ilike(search_pattern))
+            query = query.where(
+                User.email.ilike(search_pattern)
+                | User.full_name.ilike(search_pattern)
+                | User.position.ilike(search_pattern)
+            )
         if is_active is not None:
             query = query.where(User.is_active == is_active)
         query = query.order_by(User.created_at.asc())

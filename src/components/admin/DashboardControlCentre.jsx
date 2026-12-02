@@ -1,13 +1,13 @@
 import React, { useState, useEffect } from "react";
 import {
   Shield, Check, Search, Lock, Unlock, AlertTriangle,
-  Settings, CheckCircle2, XCircle, ExternalLink, Loader2
+  Settings, CheckCircle2, XCircle, ExternalLink, Loader2, RefreshCw
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/use-toast";
-import { ROLES } from "@/constants/roles";
+import { useAdminRoles } from "@/hooks/useAdminRoles";
 import { api } from "@/api";
 
 const CATEGORIES = [
@@ -35,6 +35,13 @@ export default function DashboardControlCentre() {
   const [savingRoles, setSavingRoles] = useState(false);
   const [confirmProtectedGrant, setConfirmProtectedGrant] = useState(false);
   const [togglingKey, setTogglingKey] = useState(null);
+  const {
+    roles: availableRoles,
+    rolesLoading,
+    rolesError,
+    rolesAuthError,
+    retry: retryRoles,
+  } = useAdminRoles(Boolean(editingWorkspace));
 
   const fetchWorkspaces = async () => {
     try {
@@ -102,7 +109,7 @@ export default function DashboardControlCentre() {
   };
 
   const handleSaveRoles = async () => {
-    if (!editingWorkspace) return;
+    if (!editingWorkspace || rolesLoading || rolesError || availableRoles.length === 0) return;
     setSavingRoles(true);
     try {
       const res = await api.fetch(`/api/v1/admin/dashboards/${editingWorkspace.key}/roles`, {
@@ -361,34 +368,62 @@ export default function DashboardControlCentre() {
             )}
 
             <div className="py-2 max-h-72 overflow-y-auto space-y-2 pr-1">
-              {ROLES.map((r) => {
-                const isSelected = selectedRoles.includes(r.key);
-                return (
-                  <label
-                    key={r.key}
-                    onClick={() => handleToggleRole(r.key)}
-                    className={`flex items-center justify-between p-3 rounded-lg border text-xs cursor-pointer transition-all ${
-                      isSelected
-                        ? "bg-primary/5 border-primary/40 text-foreground font-medium"
-                        : "bg-card border-border text-muted-foreground hover:border-border/80"
-                    }`}
-                  >
-                    <div>
-                      <p className="font-semibold text-foreground">{r.label}</p>
-                      <p className="text-[10px] text-muted-foreground font-mono mt-0.5">key: {r.key}</p>
-                    </div>
-                    <div
-                      className={`w-5 h-5 rounded flex items-center justify-center border transition-all ${
+              {rolesLoading ? (
+                <div className="flex items-center justify-center py-8 text-xs text-muted-foreground gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Loading canonical role catalog...</span>
+                </div>
+              ) : rolesError ? (
+                <div
+                  role="alert"
+                  data-testid="control-centre-roles-error"
+                  className="p-3 rounded-lg bg-destructive/10 border border-destructive/20 text-destructive text-xs flex items-center justify-between gap-2"
+                >
+                  <span>{rolesError}</span>
+                  {!rolesAuthError && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={retryRoles}
+                      disabled={rolesLoading}
+                      className="h-7 px-2 text-xs shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10"
+                    >
+                      <RefreshCw className={`w-3 h-3 mr-1 ${rolesLoading ? "animate-spin" : ""}`} />
+                      Retry
+                    </Button>
+                  )}
+                </div>
+              ) : (
+                availableRoles.map((r) => {
+                  const isSelected = selectedRoles.includes(r.key);
+                  return (
+                    <label
+                      key={r.key}
+                      onClick={() => handleToggleRole(r.key)}
+                      className={`flex items-center justify-between p-3 rounded-lg border text-xs cursor-pointer transition-all ${
                         isSelected
-                          ? "bg-primary border-primary text-primary-foreground"
-                          : "border-muted-foreground/30 bg-background"
+                          ? "bg-primary/5 border-primary/40 text-foreground font-medium"
+                          : "bg-card border-border text-muted-foreground hover:border-border/80"
                       }`}
                     >
-                      {isSelected && <Check className="w-3.5 h-3.5" />}
-                    </div>
-                  </label>
-                );
-              })}
+                      <div>
+                        <p className="font-semibold text-foreground">{r.label}</p>
+                        <p className="text-[10px] text-muted-foreground font-mono mt-0.5">key: {r.key}</p>
+                      </div>
+                      <div
+                        className={`w-5 h-5 rounded flex items-center justify-center border transition-all ${
+                          isSelected
+                            ? "bg-primary border-primary text-primary-foreground"
+                            : "border-muted-foreground/30 bg-background"
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5" />}
+                      </div>
+                    </label>
+                  );
+                })
+              )}
             </div>
 
             {editingWorkspace.has_protected_data && (
@@ -416,7 +451,13 @@ export default function DashboardControlCentre() {
                 </Button>
                 <Button
                   onClick={handleSaveRoles}
-                  disabled={savingRoles || (editingWorkspace.has_protected_data && !confirmProtectedGrant)}
+                  disabled={
+                    savingRoles ||
+                    rolesLoading ||
+                    Boolean(rolesError) ||
+                    availableRoles.length === 0 ||
+                    (editingWorkspace.has_protected_data && !confirmProtectedGrant)
+                  }
                   className="gap-2"
                 >
                   {savingRoles && <Loader2 className="w-4 h-4 animate-spin" />}

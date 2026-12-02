@@ -16,6 +16,7 @@ import AdminLogin from '@/pages/AdminLogin';
 import Register from '@/pages/Register';
 import ForgotPassword from '@/pages/ForgotPassword';
 import ResetPassword from '@/pages/ResetPassword';
+import AcceptInvite from '@/pages/AcceptInvite';
 import Profile from '@/pages/Profile';
 import DirectorsDashboard from '@/pages/DirectorsDashboard';
 import ExecutiveDashboard from '@/pages/ExecutiveDashboard';
@@ -102,6 +103,8 @@ const FrontDeskDashboard = lazy(() => import('@/pages/FrontDeskDashboard'));
 const NavigatorDashboard = lazy(() => import('@/pages/NavigatorDashboard'));
 const OfficeCoordinator = lazy(() => import('@/pages/OfficeCoordinator'));
 const OfflineWorkspace = lazy(() => import('@/pages/OfflineWorkspace'));
+const NursingDashboard = lazy(() => import('@/pages/NursingDashboard'));
+const TherapyDashboard = lazy(() => import('@/pages/TherapyDashboard'));
 
 
 
@@ -166,6 +169,7 @@ const AuthenticatedApp = () => {
         <Route path="/register" element={<Register />} />
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
+        <Route path="/accept-invite" element={<AcceptInvite />} />
 
         {/* Dedicated Admin Portal Routes (Exclusively for IT Admins / System Admins) */}
         <Route element={<AdminProtectedRoute />}>
@@ -271,6 +275,8 @@ const AuthenticatedApp = () => {
             <Route path="/teams/:id" element={<TeamDashboard />} />
             <Route path="/prevention-healing" element={<Navigate to="/teams/3" replace />} />
             <Route path="/offline-workspace" element={<OfflineWorkspace />} />
+            <Route path="/nursing" element={<NursingDashboard />} />
+            <Route path="/therapy" element={<TherapyDashboard />} />
           </Route>
         </Route>
 

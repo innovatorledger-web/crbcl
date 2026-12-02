@@ -234,6 +234,7 @@ from app.models.team import Team, TeamMembership, UserTeamAccess  # noqa: F401
 from app.models.terminology import TerminologyKey, TerminologyTranslation  # noqa: F401
 from app.models.timeline import TimelineEvent  # noqa: F401
 from app.models.user import EmailVerificationCode, Session, User, UserPreference  # noqa: F401
+from app.models.user_invitation import UserInvitation  # noqa: F401
 from app.models.prevention_healing import (  # noqa: F401
     EnhancementProgram,
     FamilySupportRecord,

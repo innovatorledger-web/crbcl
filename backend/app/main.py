@@ -24,6 +24,7 @@ CSRF_EXEMPT_PATHS = {
     "/api/v1/auth/resend-otp",
     "/api/v1/auth/forgot-password",
     "/api/v1/auth/reset-password",
+    "/api/v1/auth/invitations/accept",
     "/api/v1/auth/refresh",
     "/api/v1/auth/pin/set",
     "/api/v1/auth/pin/verify",

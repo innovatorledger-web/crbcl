@@ -431,7 +431,7 @@ class AuthService {
       const user = {
         id: `usr_${Date.now()}`,
         email,
-        role: email.toLowerCase().includes('admin') ? 'admin' : 'staff',
+        role: email.trim().toLowerCase() === 'admin@crbcl.ca' ? 'admin' : 'staff',
         full_name: email.split('@')[0],
         team_access: ['All'],
       };
@@ -493,21 +493,25 @@ class AuthService {
     window.location.href = `${base}/api/v1/auth/oauth/${provider}?returnTo=${encodeURIComponent(redirectUrl)}`;
   }
 
-  async register({ email, password, firstName, lastName, fullName, department, requestedRole, requested_role }) {
+  async register({ email, password, firstName, lastName, fullName, department, position, requestedRole, requested_role }) {
     const computedFullName = fullName || `${firstName || ''} ${lastName || ''}`.trim();
     const roleReq = requested_role || requestedRole || 'caseworker';
+    const payload = {
+      email,
+      password,
+      first_name: firstName || '',
+      last_name: lastName || '',
+      full_name: computedFullName,
+      department: department || '',
+      requested_role: roleReq,
+    };
+    if (position) {
+      payload.position = position;
+    }
     const res = await this.apiClient.fetch('/api/v1/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email,
-        password,
-        first_name: firstName || '',
-        last_name: lastName || '',
-        full_name: computedFullName,
-        department: department || '',
-        requested_role: roleReq,
-      }),
+      body: JSON.stringify(payload),
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -518,6 +522,52 @@ class AuthService {
         (typeof err?.detail === 'string' ? err.detail : '') ||
         'Registration failed';
       throw new Error(msg);
+    }
+    return await res.json();
+  }
+
+  async listPublicPositions() {
+    const res = await this.apiClient.fetch('/api/v1/auth/positions');
+    if (!res.ok) {
+      throw new Error('Failed to load staff positions');
+    }
+    return await res.json();
+  }
+
+  async validateInvitation(token) {
+    const res = await this.apiClient.fetch(
+      `/api/v1/auth/invitations/validate?token=${encodeURIComponent(token || '')}`
+    );
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const msg =
+        err?.error?.message ||
+        err?.detail?.error?.message ||
+        (typeof err?.detail === 'string' ? err.detail : '') ||
+        'This invitation link is invalid, already used, or expired.';
+      throw new Error(msg);
+    }
+    return await res.json();
+  }
+
+  async acceptInvitation({ token, password, pin }) {
+    const res = await this.apiClient.fetch('/api/v1/auth/invitations/accept', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, password, pin }),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      const details = err?.error?.details;
+      const firstDetail =
+        details && typeof details === 'object' ? Object.values(details)[0] : null;
+      const msg =
+        firstDetail ||
+        err?.error?.message ||
+        err?.detail?.error?.message ||
+        (typeof err?.detail === 'string' ? err.detail : '') ||
+        'Failed to complete invitation setup.';
+      throw new Error(String(msg));
     }
     return await res.json();
   }
@@ -803,6 +853,10 @@ export class ApiClient {
         return this.get(`/api/v1/ceo-dashboard/department-updates${queryStr}`);
       },
       submitDepartmentUpdate: (data) => this.post('/api/v1/ceo-dashboard/department-updates', data),
+      listExecutiveOfficeAccounts: () => this.get('/api/v1/ceo-dashboard/executive-office/accounts'),
+      createExecutiveOfficeAccount: (data) => this.post('/api/v1/ceo-dashboard/executive-office/accounts', data),
+      updateExecutiveOfficeAccount: (id, data) => this.patch(`/api/v1/ceo-dashboard/executive-office/accounts/${id}`, data),
+      deleteExecutiveOfficeAccount: (id) => this.delete(`/api/v1/ceo-dashboard/executive-office/accounts/${id}`),
     };
 
     this.boardDashboard = {

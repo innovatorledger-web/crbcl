@@ -35,6 +35,7 @@ class User(Base, AuditMixin, SoftDeleteMixin):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     department: Mapped[str | None] = mapped_column(String(100), nullable=True, index=True)
+    position: Mapped[str | None] = mapped_column(String(150), nullable=True, index=True)
 
     # Phase 14 MFA Hardening
     mfa_enabled: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

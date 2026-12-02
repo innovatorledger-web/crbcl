@@ -24,7 +24,7 @@ const getStoredUser = () => {
   }
 };
 
-const getNavItems = (userRoles = [], userEmail = "", userPermissions = []) => {
+const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userMeta = {}) => {
   const normalizedRoles = (Array.isArray(userRoles) ? userRoles : [userRoles])
     .map((r) => (typeof r === "string" ? r : (r?.key || r?.name || r?.role || "")))
     .map((r) => String(r).toLowerCase().trim());
@@ -33,16 +33,24 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = []) => {
     (Array.isArray(userPermissions) ? userPermissions : [])
       .map((p) => String(p).toLowerCase().trim())
   );
+  const isVerified = userMeta?.isVerified !== false;
+  const isSystem = Boolean(userMeta?.isSystem);
 
   const isItAdmin =
-    email === "admin@crbcl.ca" ||
-    email.includes("admin") ||
-    normalizedRoles.includes("it_admin") ||
-    normalizedRoles.includes("admin") ||
-    normalizedRoles.includes("administrator") ||
-    normalizedRoles.includes("system administrator");
+    isVerified &&
+    (
+      (email === "admin@crbcl.ca" && isSystem) ||
+      normalizedRoles.includes("it_admin") ||
+      normalizedRoles.includes("admin") ||
+      normalizedRoles.includes("administrator") ||
+      normalizedRoles.includes("system administrator")
+    );
 
   const isCEO = normalizedRoles.includes("ceo");
+  const isExecutiveOffice =
+    isCEO ||
+    normalizedRoles.includes("executive_officer") ||
+    normalizedRoles.includes("executive_assistant");
   const isExecutive = normalizedRoles.includes("executive_director");
   const isDirector = normalizedRoles.includes("director_manager");
   const isBoardMember = normalizedRoles.includes("board_member");
@@ -79,7 +87,7 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = []) => {
   if (isItAdmin) {
     items.push({ label: "Admin & IT Portal", icon: Shield, path: "/admin" });
   }
-  if (isCEO) {
+  if (isExecutiveOffice) {
     items.push({ label: "CEO Dashboard", icon: Crown, path: "/ceo" });
   }
   if (isExecutive) {
@@ -136,6 +144,13 @@ export default function Sidebar() {
     const u = getStoredUser();
     return Array.isArray(u?.permissions) ? u.permissions : [];
   });
+  const [userMeta, setUserMeta] = useState(() => {
+    const u = getStoredUser();
+    return {
+      isVerified: u?.is_verified !== false,
+      isSystem: Boolean(u?.is_system),
+    };
+  });
 
   React.useEffect(() => {
     api.auth.me().then((u) => {
@@ -144,6 +159,10 @@ export default function Sidebar() {
         setUserRoles(roles);
         setUserEmail(u?.email || "");
         setUserPermissions(Array.isArray(u?.permissions) ? u.permissions : []);
+        setUserMeta({
+          isVerified: u?.is_verified !== false,
+          isSystem: Boolean(u?.is_system),
+        });
       }
     }).catch(() => {});
   }, []);
@@ -180,7 +199,7 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto scrollbar-thin">
-        {getNavItems(userRoles, userEmail, userPermissions).map((item) => {
+        {getNavItems(userRoles, userEmail, userPermissions, userMeta).map((item) => {
           const isActive = location.pathname === item.path || 
             (item.path !== "/" && location.pathname.startsWith(item.path));
           return (

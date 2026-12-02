@@ -34,6 +34,7 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { DEPARTMENTS } from "@/constants/departments";
+import ExecutiveOfficePanel from "@/components/ceo/ExecutiveOfficePanel";
 
 export default function CEODashboard() {
   const [data, setData] = useState(null);
@@ -248,6 +249,28 @@ export default function CEODashboard() {
   const initiatives = data?.active_initiatives || [];
   const boardActions = data?.pending_board_actions || [];
   const deptUpdates = data?.recent_department_updates || [];
+  const ceoAccess = data?.ceo_access || {
+    is_ceo: false,
+    can_manage_executive_office: false,
+    full_access: true,
+    sections: ["overview", "initiatives", "board", "updates", "service", "workforce", "finance", "compliance"],
+    actions: ["create_initiative", "update_initiative", "create_board_action", "record_board_decision", "submit_department_update"],
+  };
+  const canManageExecutiveOffice = Boolean(ceoAccess.can_manage_executive_office);
+  const canViewSection = (secKey) =>
+    Boolean(ceoAccess.full_access || (Array.isArray(ceoAccess.sections) && ceoAccess.sections.includes(secKey)));
+  const canDoAction = (actKey) =>
+    Boolean(ceoAccess.full_access || (Array.isArray(ceoAccess.actions) && ceoAccess.actions.includes(actKey)));
+  const visibleSectionTabs = [
+    "overview",
+    "initiatives",
+    "board",
+    "updates",
+    "service",
+    "workforce",
+    "finance",
+    "compliance",
+  ].filter(canViewSection);
 
   // Filtered lists
   const filteredDeptHealth =
@@ -327,34 +350,40 @@ export default function CEODashboard() {
               />
             </div>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setDeptUpdateModalOpen(true)}
-              className="gap-1.5"
-            >
-              <FileText className="w-4 h-4 text-primary" />
-              Submit Dept Update
-            </Button>
+            {canDoAction("submit_department_update") && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setDeptUpdateModalOpen(true)}
+                className="gap-1.5"
+              >
+                <FileText className="w-4 h-4 text-primary" />
+                Submit Dept Update
+              </Button>
+            )}
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setBoardActionModalOpen(true)}
-              className="gap-1.5"
-            >
-              <Scale className="w-4 h-4 text-primary" />
-              Request Board Action
-            </Button>
+            {canDoAction("create_board_action") && (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setBoardActionModalOpen(true)}
+                className="gap-1.5"
+              >
+                <Scale className="w-4 h-4 text-primary" />
+                Request Board Action
+              </Button>
+            )}
 
-            <Button
-              size="sm"
-              onClick={() => setInitiativeModalOpen(true)}
-              className="gap-1.5"
-            >
-              <Plus className="w-4 h-4" />
-              New Initiative
-            </Button>
+            {canDoAction("create_initiative") && (
+              <Button
+                size="sm"
+                onClick={() => setInitiativeModalOpen(true)}
+                className="gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                New Initiative
+              </Button>
+            )}
           </div>
         }
       />
@@ -549,16 +578,28 @@ export default function CEODashboard() {
       </div>
 
       {/* Main Content Tabs */}
-      <Tabs defaultValue="overview" className="space-y-4">
-        <TabsList className="bg-card border p-1 rounded-lg">
-          <TabsTrigger value="overview">Department Health</TabsTrigger>
-          <TabsTrigger value="initiatives">Strategic Initiatives ({initiatives.length})</TabsTrigger>
-          <TabsTrigger value="board">Board Attention ({boardActions.length})</TabsTrigger>
-          <TabsTrigger value="updates">Periodic Updates ({deptUpdates.length})</TabsTrigger>
-          <TabsTrigger value="service">Service Delivery</TabsTrigger>
-          <TabsTrigger value="workforce">Workforce & HR</TabsTrigger>
-          <TabsTrigger value="finance">Finance & Funding</TabsTrigger>
-          <TabsTrigger value="compliance">Compliance & Risk ({compliance.total_exceptions || 0})</TabsTrigger>
+      {visibleSectionTabs.length === 0 && !canManageExecutiveOffice ? (
+        <Card>
+          <CardContent className="p-8 text-center text-sm text-muted-foreground">
+            No CEO Dashboard sections have been granted to your account yet. Contact the CEO to configure your access.
+          </CardContent>
+        </Card>
+      ) : (
+      <Tabs defaultValue={visibleSectionTabs[0] || "executive-office"} className="space-y-4">
+        <TabsList className="bg-card border p-1 rounded-lg flex-wrap h-auto">
+          {canViewSection("overview") && <TabsTrigger value="overview">Department Health</TabsTrigger>}
+          {canViewSection("initiatives") && <TabsTrigger value="initiatives">Strategic Initiatives ({initiatives.length})</TabsTrigger>}
+          {canViewSection("board") && <TabsTrigger value="board">Board Attention ({boardActions.length})</TabsTrigger>}
+          {canViewSection("updates") && <TabsTrigger value="updates">Periodic Updates ({deptUpdates.length})</TabsTrigger>}
+          {canViewSection("service") && <TabsTrigger value="service">Service Delivery</TabsTrigger>}
+          {canViewSection("workforce") && <TabsTrigger value="workforce">Workforce &amp; HR</TabsTrigger>}
+          {canViewSection("finance") && <TabsTrigger value="finance">Finance &amp; Funding</TabsTrigger>}
+          {canViewSection("compliance") && <TabsTrigger value="compliance">Compliance &amp; Risk ({compliance.total_exceptions || 0})</TabsTrigger>}
+          {canManageExecutiveOffice && (
+            <TabsTrigger value="executive-office" data-testid="ceo-exec-office-tab">
+              Executive Office (AEO / EA)
+            </TabsTrigger>
+          )}
         </TabsList>
 
         {/* ── Tab 1: Department Health & Critical Dates ──────────────────────── */}
@@ -768,7 +809,7 @@ export default function CEODashboard() {
                     </div>
                     <div className="flex items-center gap-2">
                       {getStatusBadge(ba.status)}
-                      {ba.status !== "APPROVED" && ba.status !== "RESOLVED" && (
+                      {ba.status !== "APPROVED" && ba.status !== "RESOLVED" && canDoAction("record_board_decision") && (
                         <Button
                           size="sm"
                           variant="outline"
@@ -1113,7 +1154,14 @@ export default function CEODashboard() {
             )}
           </div>
         </TabsContent>
+
+        {canManageExecutiveOffice && (
+          <TabsContent value="executive-office" className="space-y-4">
+            <ExecutiveOfficePanel />
+          </TabsContent>
+        )}
       </Tabs>
+      )}
 
       {/* ── MODALS ──────────────────────────────────────────────────────────── */}
 

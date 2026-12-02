@@ -10,6 +10,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { api } from "@/api";
+import { ROLES } from "@/constants/roles";
 import {
   User,
   LogOut,
@@ -57,14 +58,16 @@ export default function UserNav() {
   const email = String(user?.email || "").toLowerCase().trim();
 
   const isItAdmin =
-    email === "admin@crbcl.ca" ||
-    email.includes("admin") ||
-    user?.role === "admin" ||
-    user?.role === "it_admin" ||
-    normalizedRoles.includes("admin") ||
-    normalizedRoles.includes("it_admin") ||
-    normalizedRoles.includes("administrator") ||
-    normalizedRoles.includes("system administrator");
+    user?.is_verified !== false &&
+    (
+      (email === "admin@crbcl.ca" && Boolean(user?.is_system)) ||
+      user?.role === "admin" ||
+      user?.role === "it_admin" ||
+      normalizedRoles.includes("admin") ||
+      normalizedRoles.includes("it_admin") ||
+      normalizedRoles.includes("administrator") ||
+      normalizedRoles.includes("system administrator")
+    );
 
   const getInitials = (name, email) => {
     if (name && name.trim()) {
@@ -88,10 +91,14 @@ export default function UserNav() {
   };
 
   const getRoleLabel = () => {
+    if (user?.is_verified === false) return "Pending Approval";
     if (isItAdmin) return "IT Admin";
-    if (roles.includes("ceo")) return "CEO";
-    if (roles.includes("executive_director")) return "Executive Director";
-    return "IT Admin";
+    const matchedRole = normalizedRoles
+      .map((key) => ROLES.find((r) => r.key === key))
+      .find(Boolean);
+    if (matchedRole?.label) return matchedRole.label;
+    if (normalizedRoles.length === 0) return "Unassigned";
+    return "Staff Member";
   };
 
   const initials = getInitials(user?.full_name || user?.display_name, user?.email);

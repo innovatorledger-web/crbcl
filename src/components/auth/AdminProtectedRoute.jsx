@@ -9,15 +9,18 @@ const DefaultFallback = () => (
 );
 
 export const isUserAdmin = (user) => {
-  if (!user) return false;
+  if (!user || user?.is_verified === false) return false;
   const email = String(user?.email || "").toLowerCase().trim();
   const roles = (Array.isArray(user?.roles) ? user.roles : (user?.role ? [user.role] : []))
     .map((r) => (typeof r === "string" ? r : (r?.key || r?.name || r?.role || "")))
-    .map((r) => String(r).toLowerCase().trim());
+    .map((r) => String(r).toLowerCase().trim())
+    .filter(Boolean);
+
+  const isVerifiedSystemAdmin =
+    email === "admin@crbcl.ca" && user?.is_verified !== false && Boolean(user?.is_system);
 
   return (
-    email === "admin@crbcl.ca" ||
-    email.includes("admin") ||
+    isVerifiedSystemAdmin ||
     user?.role === "admin" ||
     user?.role === "it_admin" ||
     roles.includes("admin") ||

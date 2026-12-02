@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Generic, TypeVar
+from typing import Generic, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 T = TypeVar("T")
 
@@ -288,6 +288,46 @@ class CriticalDateItem(BaseModel):
     reference_id: str | None = None
 
 
+class CeoDashboardAccessConfig(BaseModel):
+    is_ceo: bool = False
+    can_manage_executive_office: bool = False
+    full_access: bool = False
+    sections: list[str] = Field(default_factory=list)
+    actions: list[str] = Field(default_factory=list)
+
+
+class ExecutiveOfficeAccountCreate(BaseModel):
+    email: EmailStr
+    full_name: str = Field(min_length=1, max_length=255)
+    password: str = Field(min_length=8, max_length=128)
+    role_key: Literal["executive_officer", "executive_assistant"]
+    full_access: bool = False
+    sections: list[str] = Field(default_factory=list)
+    actions: list[str] = Field(default_factory=list)
+
+
+class ExecutiveOfficeAccountUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=1, max_length=255)
+    is_active: bool | None = None
+    full_access: bool | None = None
+    sections: list[str] | None = None
+    actions: list[str] | None = None
+
+
+class ExecutiveOfficeAccountResponse(BaseModel):
+    id: uuid.UUID
+    email: str
+    full_name: str
+    role_key: str
+    position: str | None = None
+    department: str | None = None
+    is_active: bool
+    full_access: bool = False
+    sections: list[str] = Field(default_factory=list)
+    actions: list[str] = Field(default_factory=list)
+    created_at: datetime
+
+
 class CeoDashboardFullResponse(BaseModel):
     reporting_period: str
     executive_summary: CeoExecutiveSummary
@@ -300,3 +340,4 @@ class CeoDashboardFullResponse(BaseModel):
     active_initiatives: list[ExecutiveInitiativeResponse]
     pending_board_actions: list[BoardActionResponse]
     recent_department_updates: list[DepartmentExecutiveUpdateResponse]
+    ceo_access: CeoDashboardAccessConfig | None = None

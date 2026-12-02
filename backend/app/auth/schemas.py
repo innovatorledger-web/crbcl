@@ -5,7 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from app.services.invitation_service import validate_onboarding_password
 
 
 class LoginRequest(BaseModel):
@@ -22,12 +24,15 @@ class LoginResponse(BaseModel):
 
 
 class RegisterRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
     first_name: str = Field(default="", max_length=128)
     last_name: str = Field(default="", max_length=128)
     full_name: str = Field(default="", max_length=255)
     department: str = Field(default="", max_length=128)
+    position: str | None = Field(default=None, max_length=150)
     requested_role: str | None = Field(default=None, max_length=50)
 
 
@@ -94,11 +99,15 @@ class UserInfo(BaseModel):
     full_name: str
     display_name: str | None = None
     phone: str | None = None
+    department: str | None = None
+    position: str | None = None
     avatar_url: str | None = None
     is_active: bool
+    is_verified: bool = False
     roles: list[str] = []
     permissions: list[str] = []
     team_access: list[str] = []
+    requested_role: str | None = None
     preferences: dict[str, object] = Field(default_factory=dict)
     created_at: datetime | None = None
 
@@ -133,4 +142,43 @@ class VerifyPinRequest(BaseModel):
 class PinStatusResponse(BaseModel):
     has_pin: bool
     email: str
+
+
+class PublicPositionOption(BaseModel):
+    title: str
+    divisions: list[str] = []
+
+
+class InvitationValidateResponse(BaseModel):
+    valid: bool = True
+    status: str = "valid"
+    masked_email: str | None = None
+    position: str | None = None
+    department: str | None = None
+    requires_role_approval: bool = False
+    expires_at: datetime | None = None
+
+
+class AcceptInvitationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", populate_by_name=True)
+
+    token: str = Field(min_length=16, max_length=256)
+    password: str = Field(min_length=8, max_length=128)
+    pin: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+    @field_validator("password")
+    @classmethod
+    def check_password_strength(cls, v: str) -> str:
+        return validate_onboarding_password(v)
+
+
+class AcceptInvitationResponse(BaseModel):
+    success: bool = True
+    message: str
+    email: str
+    position: str | None = None
+    department: str | None = None
+    has_pin: bool = True
+    requires_role_approval: bool = False
+    roles: list[str] = []
 

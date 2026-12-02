@@ -51,7 +51,12 @@ export const appParams = {
   ...getAppParams()
 };
 
-const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || '';
+const defaultProductionApiBaseUrl =
+  !isNode && /^(.+\.)?genserver\.online$/i.test(window.location.hostname)
+    ? 'https://crbcl-production.up.railway.app'
+    : '';
+
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL || defaultProductionApiBaseUrl;
 const enableDemoData = import.meta.env.VITE_ENABLE_DEMO_DATA
   ? import.meta.env.VITE_ENABLE_DEMO_DATA === 'true'
   : !apiBaseUrl;

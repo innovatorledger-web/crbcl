@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 import json
 import logging
+import re
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
@@ -12,12 +13,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.auth.schemas import (
+    AcceptInvitationRequest,
+    AcceptInvitationResponse,
     ChangePasswordRequest,
     ForgotPasswordRequest,
+    InvitationValidateResponse,
     LoginRequest,
     LoginResponse,
     MessageResponse,
     PinStatusResponse,
+    PublicPositionOption,
     RefreshRequest,
     RefreshResponse,
     RegisterRequest,
@@ -40,12 +45,21 @@ from app.auth.security import (
     verify_password,
 )
 from app.auth.service import AuthService
+from app.constants.position import (
+    POSITION_CATALOG,
+    is_ceo_only_position,
+    is_policy_only_position,
+    normalize_position,
+)
+from app.constants.role import CANONICAL_ROLE_KEYS, PUBLIC_SIGNUP_ROLE_KEYS
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.rate_limiter import enforce_public_invitation_rate_limit
 from app.models.notification import Notification
 from app.models.role import Role, UserRole
 from app.models.user import User, UserPreference
 from app.services.email_service import EmailService
+from app.services.invitation_service import InvitationService, mask_email
 
 logger = logging.getLogger(__name__)
 
@@ -117,15 +131,18 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
         if avatar_pref and avatar_pref.value:
             avatar_url = avatar_pref.value
 
-    is_admin_or_leadership = (
+    is_verified_system_admin = bool(user.is_verified) and (
         user.email == "admin@crbcl.ca"
-        or "admin" in (user.email or "").lower()
         or getattr(user, "is_system", False)
+    )
+
+    is_admin_or_leadership = (
+        is_verified_system_admin
         or "admin.users.manage" in permissions
         or any(r in roles for r in ["executive_director", "it_admin", "director_manager", "admin", "ceo"])
     )
 
-    if user.email == "admin@crbcl.ca" or getattr(user, "is_system", False):
+    if is_verified_system_admin:
         for sys_role in ["it_admin", "executive_director", "ceo"]:
             if sys_role not in roles:
                 roles.append(sys_role)
@@ -134,8 +151,7 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
         team_access = ["all"]
 
     is_super_admin = (
-        user.email == "admin@crbcl.ca"
-        or getattr(user, "is_system", False)
+        is_verified_system_admin
         or any(r in roles for r in ["admin", "system_admin", "administrator", "super_admin", "system administrator"])
     )
     if is_super_admin:
@@ -151,6 +167,12 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
             for r in roles:
                 for p in ROLE_PERMISSIONS_MAP.get(r, []):
                     permissions.add(p.value if hasattr(p, "value") else str(p))
+
+    requested_role = None
+    if prefs_list:
+        req_pref = next((p for p in prefs_list if p.key == "requested_role"), None)
+        if req_pref and req_pref.value:
+            requested_role = req_pref.value
 
     # Check preferences for appearance and widgets
     preferences = {}
@@ -168,11 +190,15 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
         full_name=user.full_name,
         display_name=user.display_name,
         phone=user.phone,
+        department=getattr(user, "department", None),
+        position=getattr(user, "position", None),
         avatar_url=avatar_url,
         is_active=user.is_active,
+        is_verified=bool(user.is_verified),
         roles=roles,
         permissions=sorted(permissions),
         team_access=team_access,
+        requested_role=requested_role,
         preferences=preferences,
         created_at=user.created_at,
     )
@@ -381,11 +407,14 @@ async def change_password(
     )
 
 
-VALID_PLATFORM_ROLES: frozenset[str] = frozenset({
-    "it_admin",
-    "executive_director",
-    "ceo",
-})
+VALID_PLATFORM_ROLES: frozenset[str] = PUBLIC_SIGNUP_ROLE_KEYS
+
+
+def _is_disallowed_public_department(department: str | None) -> bool:
+    if not department:
+        return False
+    normalized = re.sub(r"\s+", " ", department.strip().lower()).replace(" & ", " and ")
+    return normalized in {"policy and data", "policy"}
 
 
 @router.post("/register", response_model=RegisterResponse)
@@ -399,20 +428,66 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         )
 
     requested_role = (body.requested_role or "caseworker").strip().lower()
-    if requested_role not in VALID_PLATFORM_ROLES:
+    if requested_role not in PUBLIC_SIGNUP_ROLE_KEYS:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail={"error": {"code": "INVALID_ROLE", "message": f"Requested role '{requested_role}' is not a valid platform role"}},
+            detail={
+                "error": {
+                    "code": "INVALID_ROLE",
+                    "message": f"Requested role '{requested_role}' is not a valid CRBCL platform role.",
+                }
+            },
         )
 
-    role_check = await db.execute(select(Role).where(Role.key == requested_role, Role.is_active.is_(True)))
-    if not role_check.scalar_one_or_none():
-        total_roles_count = (await db.execute(select(func.count(Role.id)))).scalar_one()
-        if total_roles_count > 0:
+    # Policy & Data accounts cannot be self-registered and must be provisioned by an administrator
+    if _is_disallowed_public_department(body.department):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": {
+                    "code": "POLICY_SELF_REGISTRATION_DISALLOWED",
+                    "message": "Policy & Data staff accounts cannot be self-registered and must be provisioned by an administrator.",
+                }
+            },
+        )
+
+    normalized_position = None
+    if body.position is not None and body.position.strip():
+        try:
+            normalized_position = normalize_position(body.position)
+        except ValueError as exc:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail={"error": {"code": "INVALID_ROLE", "message": f"Requested role '{requested_role}' is not active or recognized"}},
+                detail={"error": {"code": "INVALID_POSITION", "message": str(exc)}},
+            ) from None
+        if is_policy_only_position(normalized_position):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "error": {
+                        "code": "POLICY_SELF_REGISTRATION_DISALLOWED",
+                        "message": "Policy positions cannot be self-registered and must be provisioned by an administrator.",
+                    }
+                },
             )
+        if is_ceo_only_position(normalized_position):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "error": {
+                        "code": "CEO_ONLY_REGISTRATION_DISALLOWED",
+                        "message": "Associate Executive Officer and Executive Assistant accounts can only be provisioned by the CEO.",
+                    }
+                },
+            )
+
+    role_check = await db.execute(select(Role).where(Role.key == requested_role))
+    existing_role = role_check.scalars().first()
+    if existing_role and not existing_role.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "INVALID_ROLE", "message": f"Requested role '{requested_role}' is not active or recognized"}},
+        )
 
     full_name = body.full_name or f"{body.first_name} {body.last_name}".strip()
     user = await auth.register_user(
@@ -421,6 +496,7 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
         full_name=full_name,
         requested_role=requested_role,
         department=body.department or None,
+        position=normalized_position,
     )
 
     # Queue administrative approval notification to Executive Directors & IT Admins
@@ -507,11 +583,78 @@ async def verify_otp(
     )
 
 
+@router.get("/positions", response_model=list[PublicPositionOption])
+async def list_public_positions():
+    """Return non-Policy staff position titles permitted for public self-registration requests."""
+    return [
+        PublicPositionOption(
+            title=str(item["title"]),
+            divisions=[str(d) for d in item.get("divisions", ())],
+        )
+        for item in POSITION_CATALOG
+        if not bool(item.get("is_policy_only")) and not bool(item.get("is_ceo_only"))
+    ]
+
+
+@router.get("/invitations/validate", response_model=InvitationValidateResponse)
+async def validate_invitation(
+    token: str = Query(..., min_length=16, max_length=256),
+    _: None = Depends(enforce_public_invitation_rate_limit),
+    db: AsyncSession = Depends(get_db),
+):
+    """Validate an incoming single-use onboarding invitation token without exposing secrets."""
+    service = InvitationService(db)
+    invitation, user = await service.validate_token(token)
+    active_roles = [ur.role.key for ur in user.roles if ur.role and ur.role.is_active]
+    return InvitationValidateResponse(
+        valid=True,
+        status="valid",
+        masked_email=mask_email(user.email),
+        position=getattr(user, "position", None),
+        department=getattr(user, "department", None),
+        requires_role_approval=len(active_roles) == 0,
+        expires_at=invitation.expires_at,
+    )
+
+
+@router.post("/invitations/accept", response_model=AcceptInvitationResponse)
+async def accept_invitation(
+    request: Request,
+    body: AcceptInvitationRequest,
+    _: None = Depends(enforce_public_invitation_rate_limit),
+    db: AsyncSession = Depends(get_db),
+):
+    """Consume single-use invitation link and let invited staff self-set password and 6-digit PIN."""
+    service = InvitationService(db)
+    ip_address = request.client.host if request.client else None
+    accepted_info, active_roles = await service.accept_invitation(
+        raw_token=body.token,
+        password=body.password,
+        pin=body.pin,
+        ip_address=ip_address,
+    )
+    requires_role_approval = len(active_roles) == 0
+    return AcceptInvitationResponse(
+        success=True,
+        message=(
+            "Account credentials saved. Your security role is still pending administrator assignment."
+            if requires_role_approval
+            else "Account activated successfully. You may now sign in with your password or 6-digit PIN."
+        ),
+        email=str(accepted_info["email"]),
+        position=accepted_info["position"],
+        department=accepted_info["department"],
+        has_pin=True,
+        requires_role_approval=requires_role_approval,
+        roles=active_roles,
+    )
+
+
 @router.post("/resend-otp", response_model=MessageResponse)
 async def resend_otp(body: ResendOtpRequest, db: AsyncSession = Depends(get_db)):
     auth = AuthService(db)
     user = await auth.get_user_by_email(body.email)
-    if not user:
+    if not user or not user.is_active:
         return MessageResponse(message="If the account exists, a new verification code has been dispatched.")
 
     email_service = EmailService(db)

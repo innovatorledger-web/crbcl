@@ -13,20 +13,30 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.audit.service import AuditService
 from app.auth.dependencies import get_current_user
 from app.auth.security import hash_password
+from app.constants.position import POSITION_CATALOG, is_ceo_only_position
+from app.constants.role import CANONICAL_ROLES, CEO_ONLY_ROLE_KEYS, validate_canonical_role_keys
 from app.core.database import get_db
+from app.models.role import Role
 from app.models.user import User, UserPreference
+from app.models.user_invitation import UserInvitation
 from app.permissions.constants import Permissions
-from app.permissions.dependencies import require_permission
+from app.permissions.dependencies import require_any_permission, require_permission
+from app.permissions.service import PermissionService
 from app.repositories.user_repo import UserRepository
 from app.schemas.common import PaginatedResponse, PaginationMeta
 from app.schemas.user import (
     AppearancePreferences,
+    PositionOptionResponse,
+    RoleOptionResponse,
     UserCreate,
+    UserInvitationCreateRequest,
+    UserInvitationResponse,
     UserPreferencesPayload,
     UserPreferencesResponse,
     UserResponse,
     UserUpdate,
 )
+from app.services.invitation_service import InvitationService
 from app.services.user_export_service import generate_user_excel_export
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -48,14 +58,15 @@ def _build_user_response(user: User) -> UserResponse:
             except Exception:
                 team_access = []
 
+    is_verified_system_admin = bool(user.is_verified) and (
+        user.email == "admin@crbcl.ca" or getattr(user, "is_system", False)
+    )
     is_admin_or_leadership = (
-        user.email == "admin@crbcl.ca"
-        or "admin" in (user.email or "").lower()
-        or getattr(user, "is_system", False)
+        is_verified_system_admin
         or any(r in roles for r in ["executive_director", "it_admin", "director_manager", "admin", "ceo"])
     )
 
-    if (user.email == "admin@crbcl.ca" or getattr(user, "is_system", False)) and not any(
+    if is_verified_system_admin and not any(
         r in roles for r in ["admin", "it_admin"]
     ):
         roles.append("it_admin")
@@ -76,11 +87,13 @@ def _build_user_response(user: User) -> UserResponse:
         display_name=user.display_name,
         phone=user.phone,
         department=getattr(user, "department", None),
+        position=getattr(user, "position", None),
         is_active=user.is_active,
         is_verified=user.is_verified,
         roles=roles,
         team_access=team_access,
         requested_role=requested_role,
+        invitation_pending=bool(not user.is_active and not user.is_verified),
         created_at=user.created_at,
         updated_at=user.updated_at,
     )
@@ -241,6 +254,103 @@ async def update_my_preferences(
     )
 
 
+def _reject_ceo_only_assignment(*, role_keys: list[str] | None = None, position: str | None = None) -> None:
+    """Prevent non-CEO admin endpoints from provisioning or modifying CEO-only Executive Office roles/positions."""
+    if role_keys and any(rk in CEO_ONLY_ROLE_KEYS for rk in role_keys):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": {
+                    "code": "CEO_ONLY_ACCOUNT_RESTRICTED",
+                    "message": "Associate Executive Officer and Executive Assistant roles can only be created or managed by the CEO.",
+                }
+            },
+        )
+    if position and is_ceo_only_position(position):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": {
+                    "code": "CEO_ONLY_ACCOUNT_RESTRICTED",
+                    "message": "Associate Executive Officer and Executive Assistant positions can only be created or managed by the CEO.",
+                }
+            },
+        )
+
+
+@router.get("/roles", response_model=list[RoleOptionResponse])
+async def list_assignable_roles(
+    user: User = Depends(require_permission(Permissions.ADMIN_ROLES_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Return authoritative canonical CRBCL role options for administrators (excluding CEO-only roles)."""
+    res = await db.execute(select(Role))
+    inactive_keys = {r.key for r in res.scalars().all() if not r.is_active}
+    return [
+        RoleOptionResponse(
+            key=str(r["key"]),
+            name=str(r["name"]),
+            label=str(r["label"]),
+            description=str(r["description"]),
+            department_restrictions=None,
+        )
+        for r in CANONICAL_ROLES
+        if str(r["key"]) not in inactive_keys and str(r["key"]) not in CEO_ONLY_ROLE_KEYS
+    ]
+
+
+@router.get("/positions", response_model=list[PositionOptionResponse])
+async def list_staff_positions(
+    user: User = Depends(require_any_permission(Permissions.ADMIN_USERS_MANAGE, Permissions.ADMIN_ROLES_MANAGE)),
+):
+    """Return canonical CRBCL HR staff position titles for administrators (excluding CEO-only positions)."""
+    return [
+        PositionOptionResponse(
+            title=str(item["title"]),
+            divisions=[str(d) for d in item.get("divisions", ())],
+            workbook_departments=[str(d) for d in item.get("workbook_departments", ())],
+            is_policy_only=bool(item.get("is_policy_only")),
+        )
+        for item in POSITION_CATALOG
+        if not bool(item.get("is_ceo_only"))
+    ]
+
+
+@router.post("/invitations", response_model=UserInvitationResponse, status_code=status.HTTP_201_CREATED)
+async def create_staff_invitation(
+    payload: UserInvitationCreateRequest,
+    request: Request,
+    user: User = Depends(require_permission(Permissions.ADMIN_USERS_MANAGE)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create or re-issue a secure single-use staff onboarding invitation without temporary passwords."""
+    service = InvitationService(db)
+    invitation_id, invitation_expires_at, fresh_user, is_reinvite = await service.create_and_send_invitation(
+        actor=user,
+        email=str(payload.email),
+        full_name=payload.full_name,
+        position=payload.position,
+        department=payload.department,
+        role_keys=payload.role_keys,
+        team_access=payload.team_access,
+        team_ids=payload.team_ids,
+        expires_in_hours=payload.expires_in_hours,
+        resend=payload.resend,
+        ip_address=request.client.host if request.client else None,
+    )
+    user_resp = _build_user_response(fresh_user)
+    role_pending = len(user_resp.roles) == 0
+    action_word = "re-issued" if is_reinvite else "sent"
+    return UserInvitationResponse(
+        invitation_id=invitation_id,
+        user=user_resp,
+        expires_at=invitation_expires_at,
+        email_sent=True,
+        role_pending=role_pending,
+        message=f"Single-use onboarding invitation {action_word}. Staff member must self-set password and 6-digit PIN.",
+    )
+
+
 @router.get("/{user_id}", response_model=UserResponse)
 async def get_user(
     user_id: uuid.UUID,
@@ -260,8 +370,9 @@ async def get_user(
 @router.patch("/{user_id}/approve", response_model=UserResponse)
 async def approve_user(
     user_id: uuid.UUID,
-    role_key: str = Query(default="caseworker"),
-    user: User = Depends(require_permission(Permissions.ADMIN_USERS_MANAGE)),
+    request: Request,
+    role_key: str = Query(..., min_length=1),
+    user: User = Depends(require_permission(Permissions.ADMIN_ROLES_MANAGE)),
     db: AsyncSession = Depends(get_db),
 ):
     repo = UserRepository(db)
@@ -271,9 +382,64 @@ async def approve_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error": {"code": "USER_NOT_FOUND", "message": "User not found"}},
         )
+    try:
+        validated_keys = validate_canonical_role_keys([role_key], allow_empty=False)
+        canonical_role_key = validated_keys[0]
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "INVALID_ROLE", "message": str(exc)}},
+        )
+    _reject_ceo_only_assignment(role_keys=[canonical_role_key])
+    role_res = await db.execute(select(Role).where(Role.key == canonical_role_key))
+    role_obj = role_res.scalars().first()
+    if not role_obj or not role_obj.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": {"code": "INVALID_ROLE", "message": f"Role '{canonical_role_key}' is inactive or not found"}},
+        )
+    if not target_user.is_active and not target_user.is_verified:
+        pending_inv_res = await db.execute(
+            select(UserInvitation.id).where(
+                UserInvitation.user_id == target_user.id,
+                UserInvitation.used_at.is_(None),
+                UserInvitation.revoked_at.is_(None),
+            )
+        )
+        if pending_inv_res.scalars().first() is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "error": {
+                        "code": "INVITATION_PENDING_SETUP",
+                        "message": "Staff member must complete their single-use invitation setup (password & PIN) before account approval.",
+                    }
+                },
+            )
     target_user.is_active = True
     target_user.is_verified = True
-    await repo.assign_roles(target_user.id, [role_key], assigned_by=user.id)
+    await repo.assign_roles(target_user.id, [canonical_role_key], assigned_by=user.id)
+
+    requested_role = None
+    if hasattr(target_user, "preferences") and target_user.preferences:
+        req_pref = next((p for p in target_user.preferences if p.key == "requested_role"), None)
+        if req_pref and req_pref.value:
+            requested_role = req_pref.value
+
+    audit_service = AuditService(db)
+    await audit_service.log_event(
+        event_type="USER_APPROVED",
+        user_id=user.id,
+        entity_type="user",
+        entity_id=target_user.id,
+        after_data={
+            "email": target_user.email,
+            "assigned_role": canonical_role_key,
+            "requested_role": requested_role,
+        },
+        ip_address=request.client.host if request.client else None,
+    )
+
     await db.commit()
     db.expire_all()
     refreshed = await repo.get_with_roles_and_teams(user_id)
@@ -287,6 +453,7 @@ async def create_user(
     user: User = Depends(require_permission(Permissions.ADMIN_USERS_MANAGE)),
     db: AsyncSession = Depends(get_db),
 ):
+    _reject_ceo_only_assignment(role_keys=payload.role_keys, position=payload.position)
     repo = UserRepository(db)
     normalized = payload.email.strip().lower()
 
@@ -304,6 +471,7 @@ async def create_user(
         password_hash=hash_password(payload.password),
         full_name=payload.full_name,
         department=payload.department,
+        position=payload.position,
         is_active=True,
         is_verified=True,
         created_by=user.id,
@@ -311,6 +479,20 @@ async def create_user(
     )
 
     if payload.role_keys:
+        perm_service = PermissionService(db)
+        if not await perm_service.user_has_permission(user.id, Permissions.ADMIN_ROLES_MANAGE):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"error": {"code": "PERMISSION_DENIED", "message": "Permission denied: admin.roles.manage is required to assign roles"}},
+            )
+        roles_res = await db.execute(select(Role).where(Role.key.in_(payload.role_keys)))
+        found_roles = {r.key: r for r in roles_res.scalars().all()}
+        for rk in payload.role_keys:
+            if rk not in found_roles or not found_roles[rk].is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={"error": {"code": "INVALID_ROLE", "message": f"Role '{rk}' is inactive or not found"}},
+                )
         await repo.assign_roles(new_user.id, payload.role_keys, assigned_by=user.id)
 
     if payload.team_ids:
@@ -326,8 +508,10 @@ async def create_user(
         ip_address=request.client.host if request.client else None,
     )
 
+    created_user_id = new_user.id
     await db.commit()
-    fresh = await repo.get_with_roles_and_teams(new_user.id)
+    db.expire_all()
+    fresh = await repo.get_with_roles_and_teams(created_user_id)
     return _build_user_response(fresh)
 
 
@@ -346,19 +530,36 @@ async def update_user(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error": {"code": "USER_NOT_FOUND", "message": "User not found"}},
         )
+    target_role_keys = [ur.role.key for ur in (target.roles or []) if ur.role and ur.role.is_active]
+    _reject_ceo_only_assignment(role_keys=target_role_keys, position=target.position)
 
     update_fields = payload.model_dump(exclude_unset=True, exclude={"role", "role_keys", "team_access", "team_ids"})
     update_fields["updated_by"] = user.id
-
-    if update_fields:
-        await repo.update(target, **update_fields)
 
     # Determine role keys from role_keys or role
     role_keys = payload.role_keys
     if role_keys is None and payload.role:
         role_keys = ["executive_director", "it_admin"] if payload.role == "admin" else [payload.role]
+    _reject_ceo_only_assignment(role_keys=role_keys, position=update_fields.get("position"))
+
+    if update_fields:
+        await repo.update(target, **update_fields)
 
     if role_keys is not None:
+        perm_service = PermissionService(db)
+        if not await perm_service.user_has_permission(user.id, Permissions.ADMIN_ROLES_MANAGE):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"error": {"code": "PERMISSION_DENIED", "message": "Permission denied: admin.roles.manage is required to assign roles"}},
+            )
+        roles_res = await db.execute(select(Role).where(Role.key.in_(role_keys)))
+        found_roles = {r.key: r for r in roles_res.scalars().all()}
+        for rk in role_keys:
+            if rk not in found_roles or not found_roles[rk].is_active:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail={"error": {"code": "INVALID_ROLE", "message": f"Role '{rk}' is inactive or not found"}},
+                )
         await repo.assign_roles(user_id, role_keys, assigned_by=user.id)
 
     if payload.team_access is not None:
@@ -379,8 +580,10 @@ async def update_user(
     if payload.team_ids is not None:
         await repo.assign_teams(user_id, payload.team_ids, assigned_by=user.id)
 
+    target_user_id = target.id
     await db.commit()
-    fresh = await repo.get_with_roles_and_teams(user_id)
+    db.expire_all()
+    fresh = await repo.get_with_roles_and_teams(target_user_id)
     return _build_user_response(fresh)
 
 
@@ -397,12 +600,14 @@ async def delete_user(
             detail={"error": {"code": "CANNOT_DELETE_SELF", "message": "You cannot delete your own administrator account"}},
         )
     repo = UserRepository(db)
-    target = await repo.get(user_id)
+    target = await repo.get_with_roles_and_teams(user_id)
     if not target or target.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error": {"code": "USER_NOT_FOUND", "message": "User not found"}},
         )
+    target_role_keys = [ur.role.key for ur in (target.roles or []) if ur.role and ur.role.is_active]
+    _reject_ceo_only_assignment(role_keys=target_role_keys, position=target.position)
     await repo.soft_delete(target)
 
     audit_service = AuditService(db)

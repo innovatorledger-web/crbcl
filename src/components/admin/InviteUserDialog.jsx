@@ -4,24 +4,46 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Loader2, UserPlus, Mail, Lock, Eye, EyeOff, Copy, Check, Sparkles, ShieldCheck } from "lucide-react";
+import {
+  Loader2,
+  UserPlus,
+  Mail,
+  Lock,
+  Eye,
+  EyeOff,
+  Copy,
+  Check,
+  Sparkles,
+  ShieldCheck,
+  RefreshCw,
+  Send,
+  Briefcase,
+} from "lucide-react";
 import { api } from "@/api";
 import TeamAccessPicker from "@/components/admin/TeamAccessPicker";
 import { toast } from "@/components/ui/use-toast";
 import { DEPARTMENTS } from "@/constants/departments";
-import { ROLES as AVAILABLE_ROLES } from "@/constants/roles";
+import { POSITION_CATALOG } from "@/constants/positions";
+import { getDashboardPathForRole } from "@/constants/roles";
+import { useAdminRoles } from "@/hooks/useAdminRoles";
+
+const NO_POSITION_VALUE = "__none__";
+const PENDING_ROLE_VALUE = "__pending__";
 
 export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
+  const { roles: availableRoles, rolesLoading, rolesError, rolesAuthError, retry: retryRoles } = useAdminRoles(open);
+  const [mode, setMode] = useState("direct"); // "direct" | "invite"
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState("caseworker");
+  const [position, setPosition] = useState("");
+  const [role, setRole] = useState("");
   const [department, setDepartment] = useState("");
   const [teamAccess, setTeamAccess] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [createdSuccess, setCreatedSuccess] = useState(null); // { email, password, role, fullName, department }
+  const [createdSuccess, setCreatedSuccess] = useState(null);
   const [copied, setCopied] = useState(false);
 
   const generatePassword = () => {
@@ -35,10 +57,12 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
   };
 
   const reset = () => {
+    setMode("direct");
     setFullName("");
     setEmail("");
     setPassword("");
-    setRole("caseworker");
+    setPosition("");
+    setRole("");
     setDepartment("");
     setTeamAccess([]);
     setError("");
@@ -49,56 +73,154 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
 
   useEffect(() => {
     if (!open) {
-      const t = setTimeout(reset, 200);
-      return () => clearTimeout(t);
+      reset();
     }
   }, [open]);
 
-  const handleCreate = async (e) => {
-    e.preventDefault();
-    if (!email.trim() || !password) return;
-    if (password.length < 8) {
-      setError("Password must be at least 8 characters long.");
+  useEffect(() => {
+    if (mode === "invite") {
+      if (role && role !== PENDING_ROLE_VALUE && !availableRoles.some((r) => r.key === role)) {
+        setRole(PENDING_ROLE_VALUE);
+      }
       return;
     }
+    if (availableRoles.length === 0) {
+      if (!rolesLoading && role) {
+        setRole("");
+      }
+      return;
+    }
+    if (!availableRoles.some((r) => r.key === role)) {
+      const defaultRole = availableRoles.find((r) => r.key === "caseworker")?.key || availableRoles[0].key;
+      setRole(defaultRole);
+    }
+  }, [availableRoles, rolesLoading, role, mode]);
+
+  const handleModeSwitch = (nextMode) => {
+    setMode(nextMode);
+    setError("");
+    if (nextMode === "invite") {
+      setPassword("");
+      setRole(PENDING_ROLE_VALUE);
+    } else if (availableRoles.length > 0 && !availableRoles.some((r) => r.key === role)) {
+      const defaultRole = availableRoles.find((r) => r.key === "caseworker")?.key || availableRoles[0].key;
+      setRole(defaultRole);
+    }
+  };
+
+  const handleCreate = async (e) => {
+    e.preventDefault();
+    if (!email.trim()) return;
+
+    if (mode === "direct") {
+      if (!password) return;
+      if (rolesLoading || rolesError || availableRoles.length === 0 || !effectiveDirectRole) {
+        setError(rolesError || "Administrator role catalog is unavailable. Please retry before creating an account.");
+        return;
+      }
+      if (password.length < 8) {
+        setError("Password must be at least 8 characters long.");
+        return;
+      }
+      setLoading(true);
+      setError("");
+
+      try {
+        await api.post("/api/v1/users", {
+          full_name: fullName.trim() || email.split("@")[0],
+          email: email.trim(),
+          password: password,
+          department: department || null,
+          position: position || null,
+          role_keys: [effectiveDirectRole],
+          team_access: teamAccess,
+        });
+
+        setCreatedSuccess({
+          mode: "direct",
+          fullName: fullName.trim() || email.split("@")[0],
+          email: email.trim(),
+          password: password,
+          role: effectiveDirectRole,
+          position: position,
+          department: department,
+        });
+
+        toast({
+          title: "Account Created & Active",
+          description: `${email.trim()} is now active. You can hand over these login details.`,
+        });
+
+        if (onInvited) onInvited();
+      } catch (err) {
+        const msg =
+          err.data?.error?.message ||
+          err.data?.detail?.error?.message ||
+          err.data?.detail ||
+          err.response?.data?.detail?.error?.message ||
+          err.response?.data?.detail ||
+          err.message ||
+          "Failed to create account.";
+        setError(typeof msg === "string" ? msg : "Failed to create active account.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    // Secure Single-Use Email Invitation Mode (no admin-supplied password/PIN)
+    const assigningRole = Boolean(role && role !== PENDING_ROLE_VALUE);
+    if (assigningRole && (rolesLoading || rolesError || !availableRoles.some((r) => r.key === role))) {
+      setError(rolesError || "Administrator role catalog is unavailable. Please retry before assigning a role.");
+      return;
+    }
+
     setLoading(true);
     setError("");
-
     try {
-      // Direct Admin User Creation: immediately active and verified
-      await api.post("/api/v1/users", {
+      const result = await api.post("/api/v1/users/invitations", {
         full_name: fullName.trim() || email.split("@")[0],
         email: email.trim(),
-        password: password,
-        department: department,
-        role_keys: [role],
-        team_access: teamAccess,
+        position: position || null,
+        department: department || null,
+        role_keys: assigningRole ? [role] : [],
+        team_access: assigningRole ? teamAccess : [],
       });
 
       setCreatedSuccess({
+        mode: "invite",
         fullName: fullName.trim() || email.split("@")[0],
         email: email.trim(),
-        password: password,
-        role: role,
+        position: position,
         department: department,
+        role: assigningRole ? role : "",
+        rolePending: Boolean(result?.role_pending ?? !assigningRole),
+        expiresAt: result?.expires_at || null,
       });
 
       toast({
-        title: "Account Created & Active",
-        description: `${email.trim()} is now active. You can hand over these login details.`,
+        title: "Invitation Dispatched",
+        description: `Single-use onboarding link sent to ${email.trim()}. Staff will self-set password and PIN.`,
       });
 
       if (onInvited) onInvited();
     } catch (err) {
-      const msg = err.response?.data?.detail?.error?.message || err.response?.data?.detail || err.message || "Failed to create account.";
-      setError(typeof msg === "string" ? msg : "Failed to create active account.");
+      const msg =
+        err.data?.error?.message ||
+        err.data?.detail?.error?.message ||
+        err.data?.detail ||
+        err.response?.data?.detail?.error?.message ||
+        err.response?.data?.detail ||
+        err.message ||
+        "Failed to send onboarding invitation.";
+      setError(typeof msg === "string" ? msg : "Failed to send onboarding invitation.");
     } finally {
       setLoading(false);
     }
   };
 
   const copyCredentials = () => {
-    if (!createdSuccess) return;
+    if (!createdSuccess || createdSuccess.mode !== "direct") return;
     const text = `CRBCL Platform Login Details\nEmail: ${createdSuccess.email}\nPassword: ${createdSuccess.password}\nRole: ${createdSuccess.role}\nPortal URL: ${window.location.origin}/login`;
     navigator.clipboard.writeText(text);
     setCopied(true);
@@ -109,14 +231,25 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
     });
   };
 
-  const getDashboardPath = (roleKey) => {
-    if (roleKey === "ceo") return "/ceo (CEO Dashboard)";
-    if (roleKey === "executive_director") return "/executive (Executive Dashboard)";
-    if (roleKey === "director_manager") return "/director (Director's Dashboard)";
-    if (roleKey === "it_admin") return "/admin (IT Admin Portal)";
-    if (roleKey && roleKey.startsWith("resource_")) return "/resource-team (Resource Team Dashboard)";
-    return "/ (Staff Dashboard)";
-  };
+  const defaultDirectRole =
+    availableRoles.find((r) => r.key === "caseworker")?.key || availableRoles[0]?.key || "";
+  const effectiveDirectRole =
+    availableRoles.some((r) => r.key === role) ? role : defaultDirectRole;
+
+  const directSubmitDisabled =
+    loading ||
+    rolesLoading ||
+    Boolean(rolesError) ||
+    availableRoles.length === 0 ||
+    !effectiveDirectRole ||
+    !email.trim() ||
+    !password;
+
+  const inviteAssigningRole = Boolean(role && role !== PENDING_ROLE_VALUE);
+  const inviteSubmitDisabled =
+    loading ||
+    !email.trim() ||
+    (inviteAssigningRole && (rolesLoading || Boolean(rolesError) || !availableRoles.some((r) => r.key === role)));
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -125,17 +258,44 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
           <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-lg">
-                <UserPlus className="w-5 h-5 text-primary" />
-                Create Active Staff Account
+                {mode === "invite" ? (
+                  <Send className="w-5 h-5 text-primary" />
+                ) : (
+                  <UserPlus className="w-5 h-5 text-primary" />
+                )}
+                {mode === "invite" ? "Invite Staff Member via Email" : "Create Active Staff Account"}
               </DialogTitle>
               <DialogDescription>
-                Create an immediately active user account with an assigned role and password. The user will be able to log in right away with zero pending approval delay.
+                {mode === "invite"
+                  ? "Send a single-use, expiring setup link. Staff self-set their own password and 6-digit PIN; no temporary passwords are emailed."
+                  : "Create an immediately active user account with an assigned role and password. The user will be able to log in right away with zero pending approval delay."}
               </DialogDescription>
             </DialogHeader>
 
-            <form onSubmit={handleCreate} className="space-y-4 pt-2">
+            <div className="grid grid-cols-2 gap-1 p-1 bg-muted rounded-lg text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch("direct")}
+                className={`py-1.5 px-2 rounded-md transition-colors ${
+                  mode === "direct" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Direct Active Account
+              </button>
+              <button
+                type="button"
+                onClick={() => handleModeSwitch("invite")}
+                className={`py-1.5 px-2 rounded-md transition-colors ${
+                  mode === "invite" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Send Email Invitation
+              </button>
+            </div>
+
+            <form onSubmit={handleCreate} className="space-y-4 pt-1">
               {error && (
-                <div className="p-3 text-sm rounded-lg bg-destructive/10 border border-destructive/20 text-destructive">
+                <div role="alert" className="p-3 text-sm rounded-lg bg-destructive/10 border border-destructive/20 text-destructive">
                   {error}
                 </div>
               )}
@@ -169,50 +329,79 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
                 </div>
               </div>
 
+              {mode === "direct" && (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between">
+                    <Label htmlFor="create-password">Initial Password</Label>
+                    <button
+                      type="button"
+                      onClick={generatePassword}
+                      className="text-xs text-primary hover:underline flex items-center gap-1 font-medium"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      Generate Strong Password
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                    <Input
+                      id="create-password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder="Min. 8 characters"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                      disabled={loading}
+                      className="pl-9 pr-9 font-mono"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none focus:text-foreground p-1 rounded-md transition-colors"
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                    >
+                      {showPassword ? (
+                        <EyeOff className="w-4 h-4" aria-hidden="true" />
+                      ) : (
+                        <Eye className="w-4 h-4" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="create-password">Initial Password</Label>
-                  <button
-                    type="button"
-                    onClick={generatePassword}
-                    className="text-xs text-primary hover:underline flex items-center gap-1 font-medium"
-                  >
-                    <Sparkles className="w-3 h-3" />
-                    Generate Strong Password
-                  </button>
-                </div>
-                <div className="relative">
-                  <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
-                  <Input
-                    id="create-password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder="Min. 8 characters"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                    disabled={loading}
-                    className="pl-9 pr-9 font-mono"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground focus:outline-none focus:text-foreground p-1 rounded-md transition-colors"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-4 h-4" aria-hidden="true" />
-                    ) : (
-                      <Eye className="w-4 h-4" aria-hidden="true" />
-                    )}
-                  </button>
-                </div>
+                <Label htmlFor="create-position" className="flex items-center gap-1.5">
+                  <Briefcase className="w-3.5 h-3.5 text-muted-foreground" />
+                  Staff Position / Job Title
+                </Label>
+                <Select
+                  value={position || NO_POSITION_VALUE}
+                  onValueChange={(v) => setPosition(v === NO_POSITION_VALUE ? "" : v)}
+                  disabled={loading}
+                >
+                  <SelectTrigger id="create-position" className="w-full" aria-label="Staff Position / Job Title">
+                    <SelectValue placeholder="Select Position / Job Title (Optional)..." />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={NO_POSITION_VALUE}>No Position Selected (Optional)</SelectItem>
+                    {POSITION_CATALOG.map((p) => (
+                      <SelectItem key={p.title} value={p.title}>
+                        {p.title}{p.isPolicyOnly ? " (Policy — Admin Provisioned)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[11px] text-muted-foreground">
+                  Non-authorizing HR title for directory context only. Does not grant roles, permissions, or team access.
+                </p>
               </div>
 
               <div className="space-y-1.5">
-                <Label>Department</Label>
+                <Label htmlFor="create-department">Department</Label>
                 <Select value={department} onValueChange={setDepartment} disabled={loading}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
+                  <SelectTrigger id="create-department" className="w-full" aria-label="Department">
+                    <SelectValue placeholder="Select Department (Optional)..." />
                   </SelectTrigger>
                   <SelectContent>
                     {DEPARTMENTS.map((d) => (
@@ -223,40 +412,97 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
                   </SelectContent>
                 </Select>
                 <p className="text-[11px] text-muted-foreground">
-                  Operational department (e.g. Resource Team, Growing Up Well). Distinct from role.
+                  Operational department (e.g. Resource Team, Growing Up Well, Policy &amp; Data). Distinct from role.
                 </p>
               </div>
 
               <div className="space-y-1.5">
-                <Label>Assigned Role & Responsibilities</Label>
-                <Select value={role} onValueChange={setRole} disabled={loading}>
-                  <SelectTrigger className="w-full">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {AVAILABLE_ROLES.map((r) => (
-                      <SelectItem key={r.key} value={r.key}>
-                        {r.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="create-role">
+                  {mode === "invite" ? "Initial Security Role (Optional — Leave Pending if Unmapped)" : "Assigned Role & Responsibilities"}
+                </Label>
+                {rolesError ? (
+                  <div
+                    role="alert"
+                    data-testid="invite-roles-error"
+                    className="p-2.5 text-xs rounded-md bg-destructive/10 border border-destructive/20 text-destructive flex items-center justify-between gap-2"
+                  >
+                    <span>{rolesError}</span>
+                    {!rolesAuthError && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={retryRoles}
+                        disabled={rolesLoading}
+                        className="h-7 px-2 text-xs shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10"
+                      >
+                        <RefreshCw className={`w-3 h-3 mr-1 ${rolesLoading ? "animate-spin" : ""}`} />
+                        Retry
+                      </Button>
+                    )}
+                  </div>
+                ) : rolesLoading || availableRoles.length === 0 ? (
+                  <div className="p-2.5 text-xs rounded-md bg-muted border border-border text-muted-foreground flex items-center gap-2">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Loading canonical role catalog...</span>
+                  </div>
+                ) : (
+                  <Select
+                    value={mode === "direct" ? effectiveDirectRole : role}
+                    onValueChange={setRole}
+                    disabled={loading}
+                  >
+                    <SelectTrigger id="create-role" className="w-full" aria-label="Assigned Role & Responsibilities">
+                      <SelectValue placeholder={rolesLoading ? "Loading canonical roles..." : "Select role..."} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {mode === "invite" && (
+                        <SelectItem value={PENDING_ROLE_VALUE}>
+                          Leave Security Role Pending Admin Review (Zero Access)
+                        </SelectItem>
+                      )}
+                      {availableRoles.map((r) => (
+                        <SelectItem key={r.key} value={r.key}>
+                          {r.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
                 <p className="text-[11px] text-muted-foreground">
-                  User will automatically land on: <strong>{getDashboardPath(role)}</strong> upon login.
+                  {mode === "invite" && (!role || role === PENDING_ROLE_VALUE) ? (
+                    <>Account will hold <strong>zero effective permissions or dashboard access</strong> until an administrator explicitly assigns a canonical role.</>
+                  ) : (mode === "direct" ? effectiveDirectRole : role) ? (
+                    <>
+                      User will automatically land on: <strong>{getDashboardPathForRole(mode === "direct" ? effectiveDirectRole : role)}</strong> upon login.
+                    </>
+                  ) : (
+                    <>Role assignment requires the authorized server role catalog.</>
+                  )}
                 </p>
               </div>
 
-              <TeamAccessPicker value={teamAccess} onChange={setTeamAccess} disabled={loading} />
+              {(mode === "direct" || inviteAssigningRole) && (
+                <TeamAccessPicker value={teamAccess} onChange={setTeamAccess} disabled={loading} />
+              )}
 
               <DialogFooter className="pt-2">
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
                   Cancel
                 </Button>
-                <Button type="submit" disabled={loading || !email.trim() || !password}>
+                <Button
+                  type="submit"
+                  disabled={mode === "direct" ? directSubmitDisabled : inviteSubmitDisabled}
+                >
                   {loading ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                      Creating Active Account...
+                      {mode === "invite" ? "Sending Invitation..." : "Creating Active Account..."}
+                    </>
+                  ) : mode === "invite" ? (
+                    <>
+                      <Send className="w-4 h-4 mr-2" />
+                      Send Single-Use Invite
                     </>
                   ) : (
                     <>
@@ -268,9 +514,58 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
               </DialogFooter>
             </form>
           </>
-        ) : (
-          /* SUCCESS SCREEN: CREDENTIALS READY TO COPY */
+        ) : createdSuccess.mode === "invite" ? (
           <div className="space-y-5 py-2">
+            <DialogHeader className="sr-only">
+              <DialogTitle>Onboarding Invitation Sent</DialogTitle>
+              <DialogDescription>Single-use onboarding invitation dispatched</DialogDescription>
+            </DialogHeader>
+            <div className="text-center space-y-2">
+              <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 flex items-center justify-center mx-auto">
+                <Send className="w-6 h-6" />
+              </div>
+              <h3 className="text-lg font-bold text-foreground">Onboarding Invitation Sent!</h3>
+              <p className="text-xs text-muted-foreground max-w-sm mx-auto">
+                A single-use setup link has been emailed to this staff member. They will choose their own password and 6-digit PIN. No temporary password was created or logged.
+              </p>
+            </div>
+
+            <div className="p-4 rounded-xl border border-border bg-muted/40 space-y-2.5 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Staff Member:</span>
+                <span className="font-semibold text-foreground">{createdSuccess.fullName}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Work Email:</span>
+                <span className="font-mono font-semibold text-foreground">{createdSuccess.email}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Position:</span>
+                <span className="font-semibold text-foreground">{createdSuccess.position || "Unassigned"}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">Department:</span>
+                <span className="font-semibold text-foreground">{createdSuccess.department || "Unassigned"}</span>
+              </div>
+              <div className="flex justify-between items-center border-t border-border pt-2">
+                <span className="text-muted-foreground">Security Role:</span>
+                <span className="font-semibold uppercase tracking-wider text-[11px] bg-secondary px-2 py-0.5 rounded">
+                  {createdSuccess.rolePending ? "Pending Admin Approval" : createdSuccess.role.replace(/_/g, " ")}
+                </span>
+              </div>
+            </div>
+
+            <Button onClick={() => { reset(); onOpenChange(false); }} className="w-full">
+              Done &amp; Close
+            </Button>
+          </div>
+        ) : (
+          /* DIRECT CREATE SUCCESS SCREEN: CREDENTIALS READY TO COPY */
+          <div className="space-y-5 py-2">
+            <DialogHeader className="sr-only">
+              <DialogTitle>Active Account Created</DialogTitle>
+              <DialogDescription>Account credentials generated successfully</DialogDescription>
+            </DialogHeader>
             <div className="text-center space-y-2">
               <div className="w-12 h-12 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 flex items-center justify-center mx-auto">
                 <ShieldCheck className="w-6 h-6" />
@@ -296,20 +591,26 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
                   {createdSuccess.password}
                 </span>
               </div>
+              {createdSuccess.position && (
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-muted-foreground">Position:</span>
+                  <span className="font-semibold text-foreground">{createdSuccess.position}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center text-xs">
                 <span className="text-muted-foreground">Department:</span>
-                <span className="font-semibold text-foreground">{createdSuccess.department}</span>
+                <span className="font-semibold text-foreground">{createdSuccess.department || "Unassigned"}</span>
               </div>
               <div className="flex justify-between items-center text-xs">
                 <span className="text-muted-foreground">Assigned Role:</span>
                 <span className="font-semibold uppercase tracking-wider text-[11px] bg-secondary px-2 py-0.5 rounded">
-                  {createdSuccess.role.replace("_", " ")}
+                  {createdSuccess.role.replace(/_/g, " ")}
                 </span>
               </div>
               <div className="flex justify-between items-center text-xs border-t border-border pt-2">
                 <span className="text-muted-foreground">Initial Destination:</span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                  {getDashboardPath(createdSuccess.role)}
+                  {getDashboardPathForRole(createdSuccess.role)}
                 </span>
               </div>
             </div>
@@ -328,8 +629,8 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
                   </>
                 )}
               </Button>
-              <Button onClick={() => onOpenChange(false)} className="w-full">
-                Done & Close
+              <Button onClick={() => { reset(); onOpenChange(false); }} className="w-full">
+                Done &amp; Close
               </Button>
             </div>
           </div>

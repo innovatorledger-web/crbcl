@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import email.message
 import hashlib
+import html
 import logging
 import secrets
 import smtplib
@@ -25,6 +26,14 @@ from app.core import get_settings
 from app.models.user import EmailVerificationCode, User
 
 logger = logging.getLogger("crbcl.email")
+
+
+class MailProviderUnconfiguredError(RuntimeError):
+    """Raised when a strict transactional email cannot be sent due to missing provider config."""
+
+
+class MailDeliveryError(RuntimeError):
+    """Raised when the configured transactional mail provider fails to deliver an email."""
 
 
 class EmailService:
@@ -166,6 +175,16 @@ class EmailService:
             return self.settings.email_provider
         return "console"
 
+    def get_configured_delivery_provider(self) -> str | None:
+        """Return active real delivery transport ('resend' or 'smtp') or None if unconfigured."""
+        if self.settings.email_provider == "none":
+            return None
+        if self.settings.resend_api_key:
+            return "resend"
+        if self.settings.smtp_host and (self.settings.smtp_user or self.settings.email_provider == "smtp"):
+            return "smtp"
+        return None
+
     async def _send_via_resend(self, to_email: str, subject: str, html: str, text: str) -> bool:
         from_addr = self.settings.smtp_from_email
         if not from_addr:
@@ -291,7 +310,7 @@ class EmailService:
 
     async def send_password_reset_email(self, to_email: str, full_name: str, reset_token: str) -> bool:
         """Send a password reset email with secure token link."""
-        frontend_url = "https://genserver.online"
+        frontend_url = (self.settings.frontend_url or "https://genserver.online").rstrip("/")
         reset_url = f"{frontend_url}/reset-password?token={reset_token}"
         display_name = full_name.strip() if full_name else "Team Member"
 
@@ -384,6 +403,128 @@ class EmailService:
           <tr>
             <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 20px 32px; text-align: center;">
               <p style="color: #94a3b8; font-size: 12px; margin: 0; line-height: 1.4;">
+                Chief Red Bear Children's Lodge • Cote First Nation • Treaty 4 Territory
+              </p>
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>"""
+
+    async def send_invitation_email(
+        self,
+        *,
+        to_email: str,
+        full_name: str,
+        invite_url: str,
+        position: str | None = None,
+        expires_hours: int = 48,
+    ) -> str:
+        """Send a single-use staff onboarding invitation email without console or plaintext fallback.
+
+        The email contains ONLY the expiring single-use onboarding URL so the staff member sets
+        their own password and 6-digit PIN. Never transmits passwords, PINs, or spreadsheet data.
+        """
+        provider = self.get_configured_delivery_provider()
+        if not provider:
+            raise MailProviderUnconfiguredError(
+                "No email delivery provider (Resend or SMTP) is configured; invitation was not dispatched."
+            )
+
+        display_name = full_name.strip() if full_name else "Team Member"
+        subject = "Activate Your CRBCL Platform Account"
+        html_content = self._render_invitation_email_html(
+            name=display_name,
+            invite_url=invite_url,
+            position=position,
+            expires_hours=expires_hours,
+        )
+        position_line = f"Position: {position}\n" if position else ""
+        text_content = (
+            f"Tansi {display_name},\n\n"
+            f"You have been invited to set up your Chief Red Bear Children's Lodge (CRBCL) Platform account.\n"
+            f"{position_line}\n"
+            f"Use the single-use setup link below to choose your own password and 6-digit quick-access PIN "
+            f"(valid for {expires_hours} hours):\n"
+            f"{invite_url}\n\n"
+            f"For your security, CRBCL never sends passwords or PINs by email. This link can only be used once.\n\n"
+            f"Best regards,\nCRBCL Platform Administration"
+        )
+
+        if provider == "resend":
+            delivered = await self._send_via_resend(to_email, subject, html_content, text_content)
+        else:
+            delivered = await self._send_via_smtp(to_email, subject, html_content, text_content)
+
+        if not delivered:
+            raise MailDeliveryError(f"Failed to deliver onboarding invitation email via {provider}.")
+        return provider
+
+    @staticmethod
+    def _render_invitation_email_html(
+        *,
+        name: str,
+        invite_url: str,
+        position: str | None,
+        expires_hours: int,
+    ) -> str:
+        escaped_name = html.escape(name)
+        escaped_url = html.escape(invite_url, quote=True)
+        position_block = (
+            f'<p style="color: #334155; font-size: 14px; margin: 0 0 16px 0;"><strong>Position:</strong> {html.escape(position)}</p>'
+            if position
+            else ""
+        )
+        return f"""<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Activate Your CRBCL Account</title>
+</head>
+<body style="margin: 0; padding: 0; background-color: #f8fafc; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;">
+  <table width="100%" border="0" cellspacing="0" cellpadding="0" style="background-color: #f8fafc; padding: 40px 16px;">
+    <tr>
+      <td align="center">
+        <table width="100%" border="0" cellspacing="0" cellpadding="0" style="max-width: 560px; background-color: #ffffff; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.06); border: 1px solid #e2e8f0; overflow: hidden;">
+          <tr>
+            <td style="background-color: #881337; padding: 28px 32px; text-align: center;">
+              <h1 style="color: #ffffff; font-size: 22px; font-weight: 700; margin: 0;">Chief Red Bear Children's Lodge</h1>
+              <p style="color: #fecdd3; font-size: 13px; margin: 6px 0 0 0;">Secure Staff Onboarding</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding: 36px 32px;">
+              <h2 style="color: #0f172a; font-size: 20px; font-weight: 600; margin: 0 0 16px 0;">Complete Your Account Setup</h2>
+              <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 16px 0;">
+                Tansi <strong>{escaped_name}</strong>,
+              </p>
+              {position_block}
+              <p style="color: #475569; font-size: 15px; line-height: 1.6; margin: 0 0 24px 0;">
+                An administrator has prepared your CRBCL Platform account. Click the button below to create your own password and 6-digit quick-access PIN:
+              </p>
+              <div style="text-align: center; margin: 28px 0;">
+                <a href="{escaped_url}" target="_blank" style="background-color: #881337; color: #ffffff; text-decoration: none; padding: 14px 32px; font-size: 15px; font-weight: 600; border-radius: 8px; display: inline-block;">
+                  Set Password &amp; Activate Account
+                </a>
+              </div>
+              <div style="background-color: #f1f5f9; border-left: 4px solid #881337; border-radius: 4px; padding: 12px 16px; margin: 20px 0;">
+                <p style="color: #334155; font-size: 13px; line-height: 1.5; margin: 0;">
+                  This single-use link expires in <strong>{expires_hours} hours</strong>. For your security, CRBCL never emails passwords or PINs.
+                </p>
+              </div>
+              <p style="color: #64748b; font-size: 12px; line-height: 1.5; margin: 20px 0 0 0; word-break: break-all;">
+                If the button does not work, copy and paste this link into your browser:<br>
+                <a href="{escaped_url}" style="color: #881337;">{escaped_url}</a>
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color: #f8fafc; border-top: 1px solid #e2e8f0; padding: 20px 32px; text-align: center;">
+              <p style="color: #94a3b8; font-size: 12px; margin: 0;">
                 Chief Red Bear Children's Lodge • Cote First Nation • Treaty 4 Territory
               </p>
             </td>

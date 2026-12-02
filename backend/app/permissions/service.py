@@ -67,9 +67,8 @@ class PermissionService:
             return False
 
         email = (user_obj.email or "").lower().strip()
-        if (
+        if bool(user_obj.is_verified) and (
             email == "admin@crbcl.ca"
-            or email.startswith("admin@")
             or getattr(user_obj, "is_system", False)
         ):
             return True
@@ -129,9 +128,8 @@ class PermissionService:
         # Global administrators, executives, and leadership have unrestricted team access (None)
         user_res = await self.db.execute(select(User).where(User.id == user_id))
         user_obj = user_res.scalar_one_or_none()
-        if user_obj and (
+        if user_obj and bool(user_obj.is_verified) and (
             user_obj.email == "admin@crbcl.ca"
-            or (user_obj.email or "").lower().startswith("admin@")
             or getattr(user_obj, "is_system", False)
         ):
             return None
