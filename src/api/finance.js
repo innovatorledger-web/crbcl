@@ -7,148 +7,87 @@ import apiClient from './client';
 
 export const financeApi = {
   // ── Metrics & Dashboard ──
-  getDashboardMetrics: async () => {
-    const res = await apiClient.get('/finance/dashboard-metrics');
-    return res.data;
-  },
+  getDashboardMetrics: () => apiClient.get('/finance/dashboard-metrics'),
 
   // ── Funding Sources ──
-  getFundingSources: async (status = null) => {
+  getFundingSources: (status = null) => {
     const params = status ? { status } : {};
-    const res = await apiClient.get('/finance/funding-sources', { params });
-    return res.data;
+    return apiClient.get('/finance/funding-sources', { params });
   },
 
-  createFundingSource: async (data) => {
-    const res = await apiClient.post('/finance/funding-sources', data);
-    return res.data;
-  },
+  createFundingSource: (data) => apiClient.post('/finance/funding-sources', data),
 
   // ── Budget Lines ──
-  getBudgetLines: async (fiscalYear = null, isActive = null) => {
+  getBudgetLines: (fiscalYear = null, isActive = null) => {
     const params = {};
     if (fiscalYear) params.fiscal_year = fiscalYear;
     if (isActive !== null) params.is_active = isActive;
-    const res = await apiClient.get('/finance/budget-lines', { params });
-    return res.data;
+    return apiClient.get('/finance/budget-lines', { params });
   },
 
-  createBudgetLine: async (data) => {
-    const res = await apiClient.post('/finance/budget-lines', data);
-    return res.data;
-  },
+  createBudgetLine: (data) => apiClient.post('/finance/budget-lines', data),
 
   // ── Service Requests (Purchase Orders & Reimbursements) ──
-  getServiceRequests: async (params = {}) => {
-    const res = await apiClient.get('/finance/requests', { params });
-    return res.data;
-  },
+  getServiceRequests: (params = {}) => apiClient.get('/finance/requests', { params }),
 
-  getServiceRequestById: async (id) => {
-    const res = await apiClient.get(`/finance/requests/${id}`);
-    return res.data;
-  },
+  getServiceRequestById: (id) => apiClient.get(`/finance/requests/${id}`),
 
-  createServiceRequest: async (data) => {
-    const res = await apiClient.post('/finance/requests', data);
-    return res.data;
-  },
+  createServiceRequest: (data) => apiClient.post('/finance/requests', data),
 
-  updateServiceRequest: async (id, data) => {
-    const res = await apiClient.put(`/finance/requests/${id}`, data);
-    return res.data;
-  },
+  updateServiceRequest: (id, data) => apiClient.put(`/finance/requests/${id}`, data),
 
-  submitServiceRequest: async (id) => {
-    const res = await apiClient.post(`/finance/requests/${id}/submit`);
-    return res.data;
-  },
+  submitServiceRequest: (id) => apiClient.post(`/finance/requests/${id}/submit`),
 
-  approveServiceRequest: async (id, comments = '') => {
-    const res = await apiClient.post(`/finance/requests/${id}/approve`, { comments });
-    return res.data;
-  },
+  approveServiceRequest: (id, comments = '') =>
+    apiClient.post(`/finance/requests/${id}/approve`, { comments }),
 
-  returnServiceRequest: async (id, reason) => {
-    const res = await apiClient.post(`/finance/requests/${id}/return`, { reason });
-    return res.data;
-  },
+  returnServiceRequest: (id, reason) =>
+    apiClient.post(`/finance/requests/${id}/return`, { reason }),
 
-  denyServiceRequest: async (id, reason) => {
-    const res = await apiClient.post(`/finance/requests/${id}/deny`, { reason });
-    return res.data;
-  },
+  denyServiceRequest: (id, reason) =>
+    apiClient.post(`/finance/requests/${id}/deny`, { reason }),
 
   // ── Billing Rates ──
-  getBillingRates: async (homeType = null, activeOnly = true) => {
+  getBillingRates: (homeType = null, activeOnly = true) => {
     const params = { active_only: activeOnly };
     if (homeType) params.home_type = homeType;
-    const res = await apiClient.get('/finance/rates', { params });
-    return res.data;
+    return apiClient.get('/finance/rates', { params });
   },
 
-  createBillingRate: async (data) => {
-    const res = await apiClient.post('/finance/rates', data);
-    return res.data;
-  },
+  createBillingRate: (data) => apiClient.post('/finance/rates', data),
 
   // ── Invoices & Placement Billing ──
-  getInvoices: async (params = {}) => {
-    const res = await apiClient.get('/finance/invoices', { params });
-    return res.data;
-  },
+  getInvoices: (params = {}) => apiClient.get('/finance/invoices', { params }),
 
-  getInvoiceById: async (id) => {
-    const res = await apiClient.get(`/finance/invoices/${id}`);
-    return res.data;
-  },
+  getInvoiceById: (id) => apiClient.get(`/finance/invoices/${id}`),
 
-  generateDraftInvoice: async (data) => {
-    const res = await apiClient.post('/finance/invoices/generate', data);
-    return res.data;
-  },
+  generateDraftInvoice: (data) => apiClient.post('/finance/invoices/generate', data),
 
-  finalizeInvoice: async (id) => {
-    const res = await apiClient.post(`/finance/invoices/${id}/finalize`);
-    return res.data;
-  },
+  finalizeInvoice: (id) => apiClient.post(`/finance/invoices/${id}/finalize`),
 
-  voidInvoice: async (id, voidReason) => {
-    const res = await apiClient.post(`/finance/invoices/${id}/void`, { void_reason: voidReason });
-    return res.data;
-  },
+  voidInvoice: (id, voidReason) =>
+    apiClient.post(`/finance/invoices/${id}/void`, { void_reason: voidReason }),
 
   // ── Financial Ledger ──
   /**
    * Fetches the unified financial ledger (service requests + invoices).
    * Backend returns { items: [...], total: N }
    */
-  getLedger: async (params = {}) => {
-    const res = await apiClient.get('/finance/ledger', { params });
-    return res.data;
-  },
+  getLedger: (params = {}) => apiClient.get('/finance/ledger', { params }),
 
   /**
    * Downloads ledger as XLSX. Returns a Blob for client-side file save.
    */
-  exportLedger: async (params = {}) => {
-    const res = await apiClient.get('/finance/ledger/export', {
+  exportLedger: (params = {}) =>
+    apiClient.get('/finance/ledger/export', {
       params,
       responseType: 'blob',
-    });
-    return res.data;
-  },
+    }),
 
   // ── Spending Overview ──
-  getCaseSpending: async (caseId) => {
-    const res = await apiClient.get(`/finance/spending/cases/${caseId}`);
-    return res.data;
-  },
+  getCaseSpending: (caseId) => apiClient.get(`/finance/spending/cases/${caseId}`),
 
-  getFamilySpending: async (familyId) => {
-    const res = await apiClient.get(`/finance/spending/families/${familyId}`);
-    return res.data;
-  },
+  getFamilySpending: (familyId) => apiClient.get(`/finance/spending/families/${familyId}`),
 };
 
 export default financeApi;
