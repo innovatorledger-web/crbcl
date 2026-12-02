@@ -1017,7 +1017,18 @@ export class ApiClient {
       const err = await res.json().catch(() => ({}));
       throw this._createApiError(res, err);
     }
-    return await res.json();
+    return await this._parseResponse(res);
+  }
+
+  async _parseResponse(res) {
+    if (res.status === 204 || res.status === 205) return null;
+    const text = await res.text();
+    if (!text) return null;
+    try {
+      return JSON.parse(text);
+    } catch {
+      return text;
+    }
   }
 
   async put(endpoint, data = {}, options = {}) {
@@ -1032,7 +1043,7 @@ export class ApiClient {
       const err = await res.json().catch(() => ({}));
       throw this._createApiError(res, err);
     }
-    return await res.json();
+    return await this._parseResponse(res);
   }
 
   async patch(endpoint, data = {}, options = {}) {
@@ -1047,7 +1058,7 @@ export class ApiClient {
       const err = await res.json().catch(() => ({}));
       throw this._createApiError(res, err);
     }
-    return await res.json();
+    return await this._parseResponse(res);
   }
 
   async delete(endpoint, options = {}) {
@@ -1056,7 +1067,7 @@ export class ApiClient {
       const err = await res.json().catch(() => ({}));
       throw this._createApiError(res, err);
     }
-    return await res.json();
+    return await this._parseResponse(res);
   }
 }
 
