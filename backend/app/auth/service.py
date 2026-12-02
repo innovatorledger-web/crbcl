@@ -49,7 +49,7 @@ class AuthService:
         result = await self.db.execute(select(User).where(User.email_normalized == normalized))
         user = result.scalar_one_or_none()
 
-        if not user:
+        if not user or user.is_deleted:
             return None
 
         now = datetime.now(UTC)
@@ -222,7 +222,9 @@ class AuthService:
 
     async def get_user_by_email(self, email: str) -> User | None:
         normalized = email.strip().lower()
-        result = await self.db.execute(select(User).where(User.email_normalized == normalized))
+        result = await self.db.execute(
+            select(User).where(User.email_normalized == normalized, User.deleted_at.is_(None))
+        )
         return result.scalar_one_or_none()
 
     @staticmethod
