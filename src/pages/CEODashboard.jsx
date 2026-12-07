@@ -587,21 +587,59 @@ export default function CEODashboard() {
         </Card>
       ) : (
       <Tabs defaultValue={visibleSectionTabs[0] || "executive-office"} className="space-y-4">
-        <TabsList className="bg-card border p-1 rounded-lg flex-wrap h-auto">
-          {canViewSection("overview") && <TabsTrigger value="overview">Department Health</TabsTrigger>}
-          {canViewSection("initiatives") && <TabsTrigger value="initiatives">Strategic Initiatives ({initiatives.length})</TabsTrigger>}
-          {canViewSection("board") && <TabsTrigger value="board">Board Attention ({boardActions.length})</TabsTrigger>}
-          {canViewSection("updates") && <TabsTrigger value="updates">Periodic Updates ({deptUpdates.length})</TabsTrigger>}
-          {canViewSection("service") && <TabsTrigger value="service">Service Delivery</TabsTrigger>}
-          {canViewSection("workforce") && <TabsTrigger value="workforce">Workforce &amp; HR</TabsTrigger>}
-          {canViewSection("finance") && <TabsTrigger value="finance">Finance &amp; Funding</TabsTrigger>}
-          {canViewSection("compliance") && <TabsTrigger value="compliance">Compliance &amp; Risk ({compliance.total_exceptions || 0})</TabsTrigger>}
-          {canManageExecutiveOffice && (
-            <TabsTrigger value="executive-office" data-testid="ceo-exec-office-tab">
-              Executive Office (AEO / EA)
-            </TabsTrigger>
-          )}
-        </TabsList>
+        <div className="w-full overflow-x-auto pb-1">
+          <TabsList className="bg-card border p-1 rounded-lg flex flex-nowrap items-center justify-start w-max min-w-full h-auto gap-0.5">
+            {canViewSection("overview") && (
+              <TabsTrigger value="overview" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Department Health
+              </TabsTrigger>
+            )}
+            {canViewSection("initiatives") && (
+              <TabsTrigger value="initiatives" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Strategic Initiatives ({initiatives.length})
+              </TabsTrigger>
+            )}
+            {canViewSection("board") && (
+              <TabsTrigger value="board" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Board Attention ({boardActions.length})
+              </TabsTrigger>
+            )}
+            {canViewSection("updates") && (
+              <TabsTrigger value="updates" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Periodic Updates ({deptUpdates.length})
+              </TabsTrigger>
+            )}
+            {canViewSection("service") && (
+              <TabsTrigger value="service" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Service Delivery
+              </TabsTrigger>
+            )}
+            {canViewSection("workforce") && (
+              <TabsTrigger value="workforce" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Workforce &amp; HR
+              </TabsTrigger>
+            )}
+            {canViewSection("finance") && (
+              <TabsTrigger value="finance" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Finance &amp; Funding
+              </TabsTrigger>
+            )}
+            {canViewSection("compliance") && (
+              <TabsTrigger value="compliance" className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0">
+                Compliance &amp; Risk ({compliance.total_exceptions || 0})
+              </TabsTrigger>
+            )}
+            {canManageExecutiveOffice && (
+              <TabsTrigger
+                value="executive-office"
+                data-testid="ceo-exec-office-tab"
+                className="text-[11px] xl:text-xs px-2 py-1.5 whitespace-nowrap shrink-0"
+              >
+                Associate &amp; CEO Assistant
+              </TabsTrigger>
+            )}
+          </TabsList>
+        </div>
 
         {/* ── Tab 1: Department Health & Critical Dates ──────────────────────── */}
         <TabsContent value="overview" className="space-y-6">

@@ -208,12 +208,12 @@ export default function ExecutiveOfficePanel() {
             CEO Executive Office Accounts &amp; Delegation
           </h3>
           <p className="text-xs text-muted-foreground">
-            Only the CEO can create, configure visibility/controls for, edit, or delete Associate Executive Officer and Executive Assistant accounts.
+            Create, configure visibility/controls for, edit, or delete Associate Executive Officer and CEO Assistant (Executive Assistant) accounts.
           </p>
         </div>
         <Button size="sm" onClick={() => setCreateOpen(true)} data-testid="create-exec-office-btn">
           <Plus className="w-4 h-4 mr-1.5" />
-          Create AEO / Executive Assistant
+          Create Associate / CEO Assistant
         </Button>
       </div>
 
@@ -318,7 +318,7 @@ export default function ExecutiveOfficePanel() {
                   className="w-full border rounded px-2.5 py-2 bg-background"
                 >
                   <option value="executive_officer">Associate Executive Officer</option>
-                  <option value="executive_assistant">Executive Assistant</option>
+                  <option value="executive_assistant">CEO Assistant (Executive Assistant)</option>
                 </select>
               </div>
               <div>

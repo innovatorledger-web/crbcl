@@ -128,15 +128,21 @@ def _parse_ceo_access_pref(raw_value: str | None) -> dict[str, Any]:
 async def _resolve_user_ceo_access(db: AsyncSession, current_user: User) -> CeoDashboardAccessConfig:
     perm_service = PermissionService(db)
     user_roles = await perm_service.get_user_roles(current_user.id)
-    if "ceo" in user_roles and current_user.is_active and current_user.is_verified:
+    is_verified_ceo = "ceo" in user_roles and current_user.is_active and current_user.is_verified
+    is_verified_super_admin = (
+        await perm_service.is_super_admin(current_user.id)
+        and current_user.is_active
+        and current_user.is_verified
+    )
+    if is_verified_ceo or is_verified_super_admin:
         return CeoDashboardAccessConfig(
-            is_ceo=True,
+            is_ceo=is_verified_ceo,
             can_manage_executive_office=True,
             full_access=True,
             sections=list(ALL_CEO_SECTIONS),
             actions=list(ALL_CEO_ACTIONS),
         )
-    if "executive_director" in user_roles or await perm_service.is_super_admin(current_user.id):
+    if "executive_director" in user_roles:
         return CeoDashboardAccessConfig(
             is_ceo=False,
             can_manage_executive_office=False,
@@ -172,13 +178,19 @@ async def _resolve_user_ceo_access(db: AsyncSession, current_user: User) -> CeoD
 async def _require_verified_ceo(db: AsyncSession, current_user: User) -> None:
     perm_service = PermissionService(db)
     user_roles = await perm_service.get_user_roles(current_user.id)
-    if not ("ceo" in user_roles and current_user.is_active and current_user.is_verified):
+    is_verified_ceo = "ceo" in user_roles and current_user.is_active and current_user.is_verified
+    is_verified_super_admin = (
+        await perm_service.is_super_admin(current_user.id)
+        and current_user.is_active
+        and current_user.is_verified
+    )
+    if not (is_verified_ceo or is_verified_super_admin):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={
                 "error": {
                     "code": "CEO_ONLY_REQUIRED",
-                    "message": "Only the Chief Executive Officer can create, edit, or delete Executive Office accounts.",
+                    "message": "Only the Chief Executive Officer or System Administrator can create, edit, or delete Executive Office accounts.",
                 }
             },
         )
