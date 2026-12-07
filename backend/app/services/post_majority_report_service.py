@@ -202,6 +202,23 @@ class DeclarationSection(BaseModel):
     attested: bool = False
     declarant_name: str = ""
     declaration_date: date | None = None
+    signature_data_url: str | None = None
+
+    @field_validator("signature_data_url", mode="before")
+    @classmethod
+    def validate_signature_data_url(cls, v: Any) -> str | None:
+        if v is None or v == "":
+            return None
+        if not isinstance(v, str):
+            raise ValueError("Signature must be a valid image data URL.")
+        stripped = v.strip()
+        if not stripped:
+            return None
+        if not stripped.startswith("data:image/"):
+            raise ValueError("Signature must be a valid image data URL starting with 'data:image/'.")
+        if len(stripped) > 300_000:
+            raise ValueError("Signature image exceeds maximum size limit (300KB).")
+        return stripped
 
 
 class PostMajorityReportPayload(BaseModel):
@@ -432,5 +449,6 @@ def build_csv_export(report_dict: dict[str, Any]) -> bytes:
     writer.writerow(["15. Staff Declaration", "Attested", "Boolean", "Yes" if decl.get("attested") else "No"])
     writer.writerow(["15. Staff Declaration", "Declarant Name", "Text", decl.get("declarant_name", "")])
     writer.writerow(["15. Staff Declaration", "Declaration Date", "Date", str(decl.get("declaration_date") or "")])
+    writer.writerow(["15. Staff Declaration", "Staff Signature", "Signature", "Signed" if decl.get("signature_data_url") else "Not Signed"])
 
     return output.getvalue().encode("utf-8-sig")

@@ -13,7 +13,6 @@ import { useToast } from "@/components/ui/use-toast";
 import {
   FileText,
   Plus,
-  ChevronLeft,
   Download,
   Trash2,
   Pencil,
@@ -190,22 +189,11 @@ export default function PostMajorityMonthlyReports() {
         title="Young Adulthood / Post-Majority Monthly Statistics"
         subtitle="Native CRBCL statistical reporting web form for Team 22 — zero Excel required"
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" asChild className="gap-1.5">
-              <Link to="/post-majority">
-                <ChevronLeft className="w-4 h-4" /> Post-Majority Team
-              </Link>
+          !editingReportId ? (
+            <Button size="sm" onClick={() => openEditor("new")} className="gap-1.5">
+              <Plus className="w-4 h-4" /> New Monthly Report
             </Button>
-            {editingReportId ? (
-              <Button variant="secondary" size="sm" onClick={() => { closeEditor(); loadReports(); }}>
-                Back to Reports Register
-              </Button>
-            ) : (
-              <Button size="sm" onClick={() => openEditor("new")} className="gap-1.5">
-                <Plus className="w-4 h-4" /> New Monthly Report
-              </Button>
-            )}
-          </div>
+          ) : null
         }
       />
 

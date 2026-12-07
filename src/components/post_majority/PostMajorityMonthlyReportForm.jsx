@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useContext } from "react";
+import React, { useState, useEffect, useMemo, useContext, useRef } from "react";
 import { postMajorityReportsApi } from "@/api/postMajorityReports";
 import { config } from "@/lib/config";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,8 @@ import {
   Lock,
   ShieldAlert,
   XCircle,
+  PenTool,
+  RotateCcw,
 } from "lucide-react";
 
 const FormLockContext = React.createContext(false);
@@ -173,6 +175,7 @@ export function createInitialFormState(staffName = "", staffPosition = "") {
       attested: false,
       declarant_name: staffName || "",
       declaration_date: now.toISOString().slice(0, 10),
+      signature_data_url: "",
     },
   };
 }
@@ -193,6 +196,152 @@ function resolveDownloadUrl(rawUrl) {
   if (rawUrl.startsWith("http://") || rawUrl.startsWith("https://")) return rawUrl;
   const base = (config.apiBaseUrl || "").replace(/\/+$/, "");
   return `${base}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
+}
+
+function SignaturePad({ value, onChange, disabled = false }) {
+  const canvasRef = useRef(null);
+  const drawingRef = useRef(false);
+  const hasDrawnRef = useRef(false);
+
+  const drawWhiteBackdrop = (ctx, width, height) => {
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(20, height - 32);
+    ctx.lineTo(width - 20, height - 32);
+    ctx.stroke();
+    ctx.restore();
+  };
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    drawWhiteBackdrop(ctx, canvas.width, canvas.height);
+
+    if (value && typeof value === "string" && value.startsWith("data:image/")) {
+      const img = new Image();
+      img.onload = () => {
+        drawWhiteBackdrop(ctx, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        hasDrawnRef.current = true;
+      };
+      img.src = value;
+    } else {
+      hasDrawnRef.current = false;
+    }
+  }, [value]);
+
+  const getCoords = (e) => {
+    const canvas = canvasRef.current;
+    const rect = canvas.getBoundingClientRect();
+    return {
+      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+    };
+  };
+
+  const handlePointerDown = (e) => {
+    if (disabled) return;
+    e.preventDefault();
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    canvas.setPointerCapture?.(e.pointerId);
+    const ctx = canvas.getContext("2d");
+    const { x, y } = getCoords(e);
+    drawingRef.current = true;
+    hasDrawnRef.current = true;
+    ctx.strokeStyle = "#0f172a";
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+  };
+
+  const handlePointerMove = (e) => {
+    if (disabled || !drawingRef.current) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    const { x, y } = getCoords(e);
+    ctx.lineTo(x, y);
+    ctx.stroke();
+  };
+
+  const finishStroke = (e) => {
+    if (!drawingRef.current) return;
+    drawingRef.current = false;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    try {
+      canvas.releasePointerCapture?.(e.pointerId);
+    } catch {}
+    if (hasDrawnRef.current && onChange) {
+      onChange(canvas.toDataURL("image/png"));
+    }
+  };
+
+  const handleClear = () => {
+    if (disabled) return;
+    const canvas = canvasRef.current;
+    if (canvas) {
+      const ctx = canvas.getContext("2d");
+      drawWhiteBackdrop(ctx, canvas.width, canvas.height);
+    }
+    hasDrawnRef.current = false;
+    if (onChange) onChange("");
+  };
+
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <Label className="text-xs font-semibold flex items-center gap-1.5">
+          <PenTool className="w-3.5 h-3.5 text-primary" />
+          Staff Signature (Draw with mouse or touch) <span className="text-destructive">*</span>
+        </Label>
+        {!disabled && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={handleClear}
+            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+          >
+            <RotateCcw className="w-3 h-3" /> Clear Signature
+          </Button>
+        )}
+      </div>
+
+      <div className={`relative rounded-xl border-2 overflow-hidden bg-white ${
+        value ? "border-emerald-500/50" : "border-dashed border-border"
+      } ${disabled ? "opacity-80" : ""}`}>
+        <canvas
+          ref={canvasRef}
+          width={560}
+          height={150}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={finishStroke}
+          onPointerCancel={finishStroke}
+          className={`w-full h-[140px] block select-none ${disabled ? "cursor-not-allowed" : "cursor-crosshair"}`}
+          style={{ touchAction: "none" }}
+        />
+        {!value && !disabled && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-400">
+            Hold mouse button or finger and sign above the line
+          </div>
+        )}
+      </div>
+      <p className="text-[11px] text-muted-foreground">
+        {value ? "Signature captured and will be saved with this report." : "Required before submitting for supervisor approval."}
+      </p>
+    </div>
+  );
 }
 
 function MetricCountInput({ label, metric, onChange, disabled = false }) {
@@ -472,6 +621,11 @@ export default function PostMajorityMonthlyReportForm({
         setActiveTab("summary");
         return;
       }
+      if (!form.declaration.signature_data_url) {
+        toast({ title: "Signature required", description: "Please draw your staff signature before submitting for approval.", variant: "destructive" });
+        setActiveTab("summary");
+        return;
+      }
     }
 
     setSaving(true);
@@ -666,6 +820,29 @@ export default function PostMajorityMonthlyReportForm({
     addSection("12. Case Management Activity", form.case_management);
     addSection("13. Cultural Connection & Mentorship", form.cultural_mentorship);
     addSection("14. Summary & Narrative", form.summary);
+
+    if (form.declaration?.signature_data_url) {
+      if (y > 650) {
+        pdf.addPage();
+        y = 42;
+      }
+      pdf.setFontSize(11);
+      pdf.text("15. Staff Declaration & Signature", 36, y);
+      y += 14;
+      pdf.setFontSize(8.5);
+      pdf.text(
+        `Declarant: ${form.declaration.declarant_name || form.period_and_staff.staff_name || "N/A"} | Date: ${form.declaration.declaration_date || "N/A"}`,
+        44,
+        y
+      );
+      y += 10;
+      try {
+        pdf.addImage(form.declaration.signature_data_url, "PNG", 44, y, 220, 60);
+        y += 70;
+      } catch {
+        pdf.text("Signature: Signed electronically", 44, y);
+      }
+    }
 
     pdf.save(`crbcl-post-majority-${form.period_and_staff.reporting_year}-${form.period_and_staff.reporting_month}.pdf`);
   };
@@ -1317,6 +1494,12 @@ export default function PostMajorityMonthlyReportForm({
                 I attest that these aggregate service statistics accurately reflect Young Adulthood / Post-Majority services delivered for the selected reporting month, and contain no individual client-identifying clinical or legal narratives.
               </span>
             </label>
+
+            <SignaturePad
+              value={form.declaration.signature_data_url}
+              onChange={(val) => updateField("declaration", "signature_data_url", val)}
+              disabled={isLocked}
+            />
 
             {status === "CORRECTION_APPROVED" && (
               <div className="pt-2 border-t border-primary/15 space-y-1.5">

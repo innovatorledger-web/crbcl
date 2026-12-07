@@ -387,6 +387,11 @@ async def create_post_majority_report(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail={"error": {"code": "STAFF_NAME_REQUIRED", "message": "Staff name is required before submitting."}},
             )
+        if not payload.declaration.signature_data_url:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"error": {"code": "SIGNATURE_REQUIRED", "message": "Staff drawn signature is required before submitting."}},
+            )
 
     now_iso = datetime.now(UTC).isoformat()
     report_status = "SUBMITTED" if payload.action == "submit" else "DRAFT"
@@ -521,6 +526,11 @@ async def update_post_majority_report(
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail={"error": {"code": "STAFF_NAME_REQUIRED", "message": "Staff name is required before submitting."}},
+            )
+        if not payload.declaration.signature_data_url:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail={"error": {"code": "SIGNATURE_REQUIRED", "message": "Staff drawn signature is required before submitting."}},
             )
 
     if payload.action == "submit":
