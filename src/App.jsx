@@ -105,6 +105,7 @@ const OfficeCoordinator = lazy(() => import('@/pages/OfficeCoordinator'));
 const OfflineWorkspace = lazy(() => import('@/pages/OfflineWorkspace'));
 const NursingDashboard = lazy(() => import('@/pages/NursingDashboard'));
 const TherapyDashboard = lazy(() => import('@/pages/TherapyDashboard'));
+const GenogramStudio = lazy(() => import('@/pages/GenogramStudio'));
 
 
 
@@ -262,6 +263,8 @@ const AuthenticatedApp = () => {
             <Route path="/people/:id" element={<PersonDetail />} />
             <Route path="/families" element={<Families />} />
             <Route path="/families/:id" element={<FamilyDetail />} />
+            <Route path="/genogram" element={<GenogramStudio />} />
+            <Route path="/genogram/:familyId" element={<GenogramStudio />} />
             <Route path="/programs" element={<Programs />} />
             <Route path="/employees" element={<Employees />} />
             <Route path="/appointments" element={<Appointments />} />

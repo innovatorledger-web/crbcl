@@ -3,8 +3,9 @@ import { api } from "@/api";
 import { Link } from "react-router-dom";
 import { 
   FolderOpen, Users, Heart, BookOpen, DollarSign, Gift,
-  AlertTriangle, Calendar, ArrowRight, Clock, TrendingUp
+  AlertTriangle, Calendar, ArrowRight, Clock, TrendingUp, GitFork
 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, PieChart, Pie, Cell
 } from "recharts";
@@ -87,6 +88,13 @@ export default function Dashboard() {
       <PageHeader 
         title="Family Wellness Platform" 
         subtitle="Staff Caseload, Services & Operational Overview — Chief Red Bear Children's Lodge"
+        actions={
+          <Button size="sm" variant="outline" asChild className="gap-1.5">
+            <Link to="/genogram">
+              <GitFork className="w-4 h-4 text-primary" /> Genogram Builder
+            </Link>
+          </Button>
+        }
       />
 
       {/* KPI Cards */}

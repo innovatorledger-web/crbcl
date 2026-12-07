@@ -28,6 +28,7 @@ import {
   ChevronRight,
   Trash2,
   RotateCcw,
+  GitFork,
 } from "lucide-react";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { useToast } from "@/components/ui/use-toast";
@@ -827,10 +828,17 @@ export default function ClientDetail() {
           <Card>
             <CardHeader><CardTitle className="text-base flex items-center gap-2"><Users className="w-4 h-4 text-primary" /> Family File & Relatives</CardTitle></CardHeader>
             <CardContent>
-              <p className="text-xs text-muted-foreground">Connected to Family File. Visit the dedicated Families portal for interactive Genograms and household maps.</p>
-              <Button className="mt-3" size="sm" asChild>
-                <Link to="/families">Go to Families Directory</Link>
-              </Button>
+              <p className="text-xs text-muted-foreground">Connected to Family File. Visit the dedicated Families portal or open the GenoPro-style interactive Genogram Builder.</p>
+              <div className="flex flex-wrap items-center gap-2 mt-3">
+                <Button size="sm" asChild className="gap-1.5">
+                  <Link to={client.family_id ? `/families/${client.family_id}?tab=genogram` : "/genogram"}>
+                    <GitFork className="w-3.5 h-3.5" /> Open Genogram Builder
+                  </Link>
+                </Button>
+                <Button size="sm" variant="outline" asChild>
+                  <Link to="/families">Go to Families Directory</Link>
+                </Button>
+              </div>
             </CardContent>
           </Card>
         </TabsContent>

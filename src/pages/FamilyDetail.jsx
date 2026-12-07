@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { familiesApi } from '@/api';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -20,10 +20,31 @@ import { useToast } from "@/components/ui/use-toast";
 export default function FamilyDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { toast } = useToast();
 
-  const [activeTab, setActiveTab] = useState("overview");
+  const validTabs = ["overview", "members", "genogram", "map", "timeline", "documents"];
+  const tabFromUrl = searchParams.get("tab");
+  const [activeTab, setActiveTabState] = useState(
+    validTabs.includes(tabFromUrl) ? tabFromUrl : "overview"
+  );
+
+  useEffect(() => {
+    const t = searchParams.get("tab");
+    if (t && validTabs.includes(t)) {
+      setActiveTabState(t);
+    }
+  }, [searchParams]);
+
+  const setActiveTab = (nextTab) => {
+    setActiveTabState(nextTab);
+    setSearchParams((prev) => {
+      const p = new URLSearchParams(prev);
+      p.set("tab", nextTab);
+      return p;
+    }, { replace: true });
+  };
 
   // 1. Family Query
   const { data: family, isLoading, error } = useQuery({
@@ -51,6 +72,16 @@ export default function FamilyDetail() {
     queryFn: () => familiesApi.getMap(id),
     enabled: !!id && activeTab === 'map',
   });
+
+  const refreshGenogram = async (newData) => {
+    if (newData) {
+      queryClient.setQueryData(['family-genogram', id], newData);
+    } else {
+      await queryClient.invalidateQueries({ queryKey: ['family-genogram', id] });
+    }
+    await queryClient.invalidateQueries({ queryKey: ['family-members', id] });
+    await queryClient.invalidateQueries({ queryKey: ['family', id] });
+  };
 
   if (isLoading) {
     return (
@@ -135,7 +166,13 @@ export default function FamilyDetail() {
             <Card>
               <CardHeader className="pb-3"><CardTitle className="text-base">Quick Genogram Preview</CardTitle></CardHeader>
               <CardContent>
-                <Genogram genogramData={genogramData} onSelectPerson={(person) => console.log(person)} />
+                <Genogram
+                  familyId={id}
+                  familyName={family.family_name}
+                  genogramData={genogramData}
+                  compact
+                  onOpenFull={() => setActiveTab('genogram')}
+                />
               </CardContent>
             </Card>
           </div>
@@ -176,7 +213,12 @@ export default function FamilyDetail() {
 
         {/* Tab: Genogram */}
         <TabsContent value="genogram">
-          <Genogram genogramData={genogramData} />
+          <Genogram
+            familyId={id}
+            familyName={family.family_name}
+            genogramData={genogramData}
+            onChange={refreshGenogram}
+          />
         </TabsContent>
 
         {/* Tab: Map */}

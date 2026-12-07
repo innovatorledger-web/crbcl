@@ -458,12 +458,22 @@ export default function CaseDetail() {
                   <div>
                     <div className="font-semibold text-foreground text-base">{snapshot.family.family_name}</div>
                     <div className="text-xs text-muted-foreground mt-1">Nation / Community: {snapshot.family.first_nation || "Qu'Appelle Territory"}</div>
-                    <Link to={`/families/${snapshot.family.id}`} className="text-xs text-primary hover:underline mt-2 inline-block">
-                      View Family Wellness Record →
-                    </Link>
+                    <div className="flex flex-wrap items-center gap-3 mt-2">
+                      <Link to={`/families/${snapshot.family.id}`} className="text-xs text-primary hover:underline inline-block">
+                        View Family Wellness Record →
+                      </Link>
+                      <Link to={`/families/${snapshot.family.id}?tab=genogram`} className="text-xs font-medium text-emerald-500 hover:underline inline-block">
+                        Open Family Genogram →
+                      </Link>
+                    </div>
                   </div>
                 ) : (
-                  <p className="text-xs text-muted-foreground">No family unit linked.</p>
+                  <div className="space-y-1.5">
+                    <p className="text-xs text-muted-foreground">No family unit linked.</p>
+                    <Link to="/genogram" className="text-xs font-medium text-primary hover:underline inline-block">
+                      Open Genogram Builder →
+                    </Link>
+                  </div>
                 )}
               </CardContent>
             </Card>

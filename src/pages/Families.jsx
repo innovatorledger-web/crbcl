@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
+import { useNavigate, Link } from "react-router-dom";
 import { api } from "@/api";
-import { Plus, Search, Heart } from "lucide-react";
+import { Plus, Search, Heart, GitFork, ExternalLink } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -12,6 +13,7 @@ import StatusBadge from "@/components/shared/StatusBadge";
 import EmptyState from "@/components/shared/EmptyState";
 
 export default function Families() {
+  const navigate = useNavigate();
   const [families, setFamilies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -54,21 +56,39 @@ export default function Families() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {filtered.map(f => (
-            <div key={f.id} className="bg-card rounded-xl border border-border p-5 hover:shadow-md transition-shadow">
-              <div className="flex items-start justify-between mb-3">
-                <div>
-                  <p className="font-medium text-foreground">{f.family_name}</p>
-                  <p className="text-xs text-muted-foreground">{f.total_members || 1} member{(f.total_members || 1) > 1 ? "s" : ""} • {f.indigenous_identity || "—"}</p>
+            <div
+              key={f.id}
+              onClick={() => navigate(`/families/${f.id}`)}
+              className="bg-card rounded-xl border border-border p-5 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between"
+            >
+              <div>
+                <div className="flex items-start justify-between mb-3">
+                  <div>
+                    <p className="font-medium text-foreground">{f.family_name}</p>
+                    <p className="text-xs text-muted-foreground">{f.total_members || 1} member{(f.total_members || 1) > 1 ? "s" : ""} • {f.indigenous_identity || "—"}</p>
+                  </div>
+                  <StatusBadge status={f.status} />
                 </div>
-                <StatusBadge status={f.status} />
+                <div className="space-y-1 text-xs text-muted-foreground">
+                  {f.primary_contact_name && <p>👤 {f.primary_contact_name}</p>}
+                  {f.primary_contact_phone && <p>☎ {f.primary_contact_phone}</p>}
+                  {f.city && <p>📍 {f.city}, {f.province}</p>}
+                </div>
               </div>
-              <div className="space-y-1 text-xs text-muted-foreground">
-                {f.primary_contact_name && <p>👤 {f.primary_contact_name}</p>}
-                {f.primary_contact_phone && <p>☎ {f.primary_contact_phone}</p>}
-                {f.city && <p>📍 {f.city}, {f.province}</p>}
-              </div>
-              <div className="mt-3 pt-3 border-t border-border">
+              <div className="mt-4 pt-3 border-t border-border flex items-center justify-between gap-2">
                 <StatusBadge status={f.risk_level} />
+                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs gap-1" asChild>
+                    <Link to={`/families/${f.id}`}>
+                      <ExternalLink className="w-3 h-3" /> View Record
+                    </Link>
+                  </Button>
+                  <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs gap-1" asChild>
+                    <Link to={`/families/${f.id}?tab=genogram`}>
+                      <GitFork className="w-3 h-3 text-primary" /> Open Genogram
+                    </Link>
+                  </Button>
+                </div>
               </div>
             </div>
           ))}
