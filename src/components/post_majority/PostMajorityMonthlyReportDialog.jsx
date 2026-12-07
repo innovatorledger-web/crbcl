@@ -14,6 +14,7 @@ export default function PostMajorityMonthlyReportDialog({
   onOpenChange,
   staffName = "",
   staffPosition = "",
+  canReview = false,
   reportId = null,
   onSaved,
 }) {
@@ -34,6 +35,7 @@ export default function PostMajorityMonthlyReportDialog({
           reportId={reportId}
           staffName={staffName}
           staffPosition={staffPosition}
+          canReview={canReview}
           onSaved={(saved) => {
             if (onSaved) onSaved(saved);
           }}

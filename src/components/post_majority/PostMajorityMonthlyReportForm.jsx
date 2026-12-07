@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useContext } from "react";
 import { postMajorityReportsApi } from "@/api/postMajorityReports";
 import { config } from "@/lib/config";
 import { Button } from "@/components/ui/button";
@@ -23,7 +23,12 @@ import {
   Loader2,
   CheckCircle2,
   LockOpen,
+  Lock,
+  ShieldAlert,
+  XCircle,
 } from "lucide-react";
+
+const FormLockContext = React.createContext(false);
 
 export const MONTH_OPTIONS = [
   { value: 1, label: "January" },
@@ -190,7 +195,8 @@ function resolveDownloadUrl(rawUrl) {
   return `${base}${rawUrl.startsWith("/") ? "" : "/"}${rawUrl}`;
 }
 
-function MetricCountInput({ label, metric, onChange }) {
+function MetricCountInput({ label, metric, onChange, disabled = false }) {
+  const locked = useContext(FormLockContext) || disabled;
   const m = metric || { status: "not_reported", value: null };
   const [invalidMsg, setInvalidMsg] = useState("");
   const isSpecialStatus = m.status === "unknown" || m.status === "not_applicable";
@@ -239,13 +245,14 @@ function MetricCountInput({ label, metric, onChange }) {
             type="number"
             min={0}
             step={1}
+            disabled={locked}
             placeholder="Blank"
             value={displayInputValue}
             onChange={handleNumberInput}
             className="h-8 text-xs flex-1"
           />
         )}
-        <Select value={m.status} onValueChange={handleStatusChange}>
+        <Select value={m.status} onValueChange={handleStatusChange} disabled={locked}>
           <SelectTrigger className="h-8 w-[124px] text-[11px] shrink-0">
             <SelectValue />
           </SelectTrigger>
@@ -337,19 +344,28 @@ export default function PostMajorityMonthlyReportForm({
   reportId = null,
   staffName = "",
   staffPosition = "",
+  canReview = false,
   onSaved,
   onClose,
 }) {
   const [currentReportId, setCurrentReportId] = useState(reportId);
   const [status, setStatus] = useState("DRAFT");
   const [version, setVersion] = useState(1);
+  const [approvedAt, setApprovedAt] = useState(null);
+  const [approvedByName, setApprovedByName] = useState(null);
+  const [correctionRequest, setCorrectionRequest] = useState(null);
   const [revisionHistory, setRevisionHistory] = useState([]);
   const [attachments, setAttachments] = useState([]);
   const [loadingReport, setLoadingReport] = useState(Boolean(reportId));
   const [saving, setSaving] = useState(false);
+  const [actingDecision, setActingDecision] = useState(false);
   const [activeTab, setActiveTab] = useState("caseload");
   const [correctionReason, setCorrectionReason] = useState("");
+  const [correctionPromptOpen, setCorrectionPromptOpen] = useState(false);
+  const [correctionRequestReason, setCorrectionRequestReason] = useState("");
   const [showHistory, setShowHistory] = useState(false);
+
+  const isLocked = ["SUBMITTED", "APPROVED", "CORRECTION_REQUESTED"].includes(status);
 
   const [form, setForm] = useState(() => createInitialFormState(staffName, staffPosition));
 
@@ -363,6 +379,9 @@ export default function PostMajorityMonthlyReportForm({
     if (!reportId) {
       setStatus("DRAFT");
       setVersion(1);
+      setApprovedAt(null);
+      setApprovedByName(null);
+      setCorrectionRequest(null);
       setRevisionHistory([]);
       setAttachments([]);
       setForm(createInitialFormState(staffName, staffPosition));
@@ -380,6 +399,9 @@ export default function PostMajorityMonthlyReportForm({
         setForm(mergeWithInitial(base, res.data));
         setStatus(res.status || "DRAFT");
         setVersion(res.version || 1);
+        setApprovedAt(res.approved_at || null);
+        setApprovedByName(res.approved_by_name || null);
+        setCorrectionRequest(res.correction_request || null);
         setRevisionHistory(res.revision_history || []);
         setAttachments(res.attachments || []);
       } catch (err) {
@@ -438,6 +460,7 @@ export default function PostMajorityMonthlyReportForm({
   });
 
   const handleSave = async (actionType) => {
+    if (isLocked) return;
     if (actionType === "submit") {
       if (!form.period_and_staff.staff_name.trim()) {
         toast({ title: "Staff name required", description: "Please enter the reporting staff name.", variant: "destructive" });
@@ -450,11 +473,6 @@ export default function PostMajorityMonthlyReportForm({
         return;
       }
     }
-    if (actionType === "correction" && !correctionReason.trim()) {
-      toast({ title: "Correction reason required", description: "Provide an audit reason for correcting a submitted report.", variant: "destructive" });
-      setActiveTab("summary");
-      return;
-    }
 
     setSaving(true);
     try {
@@ -466,18 +484,16 @@ export default function PostMajorityMonthlyReportForm({
       setCurrentReportId(saved.id);
       setStatus(saved.status);
       setVersion(saved.version || 1);
+      setApprovedAt(saved.approved_at || null);
+      setApprovedByName(saved.approved_by_name || null);
+      setCorrectionRequest(saved.correction_request || null);
       setRevisionHistory(saved.revision_history || []);
       setAttachments(saved.attachments || []);
       setCorrectionReason("");
 
       if (onSaved) onSaved(saved);
       toast({
-        title:
-          actionType === "submit"
-            ? "Monthly Report Submitted"
-            : actionType === "correction"
-              ? "Audited Correction Saved"
-              : "Draft Saved",
+        title: actionType === "submit" ? "Submitted for Approval" : "Draft Saved",
         description: `Saved v${saved.version || 1} (${saved.status}).`,
       });
     } catch (err) {
@@ -488,6 +504,66 @@ export default function PostMajorityMonthlyReportForm({
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleRequestCorrection = async (e) => {
+    e?.preventDefault();
+    if (!currentReportId || correctionRequestReason.trim().length < 3) {
+      toast({ title: "Reason required", description: "Enter at least 3 characters explaining what needs correction.", variant: "destructive" });
+      return;
+    }
+    setActingDecision(true);
+    try {
+      const updated = await postMajorityReportsApi.requestCorrection(currentReportId, correctionRequestReason.trim());
+      setStatus(updated.status);
+      setVersion(updated.version || version);
+      setCorrectionRequest(updated.correction_request || null);
+      setRevisionHistory(updated.revision_history || []);
+      setCorrectionPromptOpen(false);
+      setCorrectionRequestReason("");
+      if (onSaved) onSaved(updated);
+      toast({ title: "Correction Approval Requested", description: "Supervisors and higher leadership have been notified." });
+    } catch (err) {
+      toast({ title: "Request failed", description: err.message || "Could not submit correction request.", variant: "destructive" });
+    } finally {
+      setActingDecision(false);
+    }
+  };
+
+  const handleSupervisorDecision = async (decision, promptNotes = false) => {
+    if (!currentReportId) return;
+    let notes = "";
+    if (promptNotes) {
+      const input = window.prompt("Enter notes / reason for staff (optional):", "");
+      if (input === null) return;
+      notes = input;
+    }
+    setActingDecision(true);
+    try {
+      const updated = await postMajorityReportsApi.review(currentReportId, { decision, review_notes: notes });
+      setStatus(updated.status);
+      setVersion(updated.version || version);
+      setApprovedAt(updated.approved_at || null);
+      setApprovedByName(updated.approved_by_name || null);
+      setCorrectionRequest(updated.correction_request || null);
+      setRevisionHistory(updated.revision_history || []);
+      if (onSaved) onSaved(updated);
+      toast({
+        title:
+          decision === "APPROVE"
+            ? "Report Approved (Final)"
+            : decision === "APPROVE_CORRECTION"
+              ? "Correction Approved — Report Unlocked"
+              : decision === "DECLINE_CORRECTION"
+                ? "Correction Request Declined"
+                : "Returned for Revision",
+        description: `Status updated to ${updated.status} (v${updated.version}).`,
+      });
+    } catch (err) {
+      toast({ title: "Decision failed", description: err.message || "Could not record supervisor decision.", variant: "destructive" });
+    } finally {
+      setActingDecision(false);
     }
   };
 
@@ -688,6 +764,151 @@ export default function PostMajorityMonthlyReportForm({
         </div>
       )}
 
+      {/* Workflow Governance Status Banners */}
+      {status === "APPROVED" && (
+        <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <Lock className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-semibold text-emerald-700 dark:text-emerald-300">Final Approved Report — Locked</p>
+                <p className="text-muted-foreground">
+                  Approved by <strong>{approvedByName || "Supervisor"}</strong>
+                  {approvedAt ? ` on ${new Date(approvedAt).toLocaleString()}` : ""}. Edits are locked. If a correction is required, submit a correction approval request to a supervisor or higher.
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setCorrectionPromptOpen((v) => !v)}
+              className="h-7 text-xs gap-1.5 border-emerald-500/40"
+            >
+              <LockOpen className="w-3.5 h-3.5" /> Request Correction Approval
+            </Button>
+          </div>
+          {correctionPromptOpen && (
+            <form onSubmit={handleRequestCorrection} className="flex flex-col sm:flex-row gap-2 pt-1 border-t border-emerald-500/20">
+              <Input
+                value={correctionRequestReason}
+                onChange={(e) => setCorrectionRequestReason(e.target.value)}
+                placeholder="Explain what needs correction and why..."
+                className="h-8 text-xs flex-1"
+                required
+              />
+              <Button type="submit" size="sm" disabled={actingDecision} className="h-8 text-xs gap-1">
+                {actingDecision ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                Submit Correction Request
+              </Button>
+            </form>
+          )}
+        </div>
+      )}
+
+      {status === "CORRECTION_REQUESTED" && (
+        <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <ShieldAlert className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-amber-700 dark:text-amber-300">
+                Correction Approval Pending — Locked Until Approved
+              </p>
+              <p className="text-muted-foreground">
+                Requested by <strong>{correctionRequest?.requested_by_name || "Staff"}</strong>
+                {correctionRequest?.reason ? `: "${correctionRequest.reason}"` : "."}
+              </p>
+            </div>
+          </div>
+          {canReview && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={actingDecision}
+                onClick={() => handleSupervisorDecision("APPROVE_CORRECTION", true)}
+                className="h-7 text-xs gap-1"
+              >
+                <LockOpen className="w-3.5 h-3.5" /> Approve Correction (Unlock)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={actingDecision}
+                onClick={() => handleSupervisorDecision("DECLINE_CORRECTION", true)}
+                className="h-7 text-xs gap-1"
+              >
+                <XCircle className="w-3.5 h-3.5" /> Decline (Keep Final)
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {status === "SUBMITTED" && (
+        <div className="p-3.5 rounded-xl bg-blue-500/10 border border-blue-500/30 text-xs flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <Lock className="w-4 h-4 text-blue-500 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold text-blue-700 dark:text-blue-300">
+                Submitted — Awaiting Supervisor or Higher Approval
+              </p>
+              <p className="text-muted-foreground">
+                Report is locked during review. Once a supervisor or higher approves, it becomes final.
+              </p>
+            </div>
+          </div>
+          {canReview && (
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                size="sm"
+                disabled={actingDecision}
+                onClick={() => handleSupervisorDecision("APPROVE", true)}
+                className="h-7 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" /> Approve Report (Final)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={actingDecision}
+                onClick={() => handleSupervisorDecision("RETURN_FOR_REVISION", true)}
+                className="h-7 text-xs gap-1"
+              >
+                Return for Revision
+              </Button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {status === "CORRECTION_APPROVED" && (
+        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs flex items-start gap-2">
+          <LockOpen className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-amber-700 dark:text-amber-300">
+              Correction Approved — Unlocked for Editing
+            </p>
+            <p className="text-muted-foreground">
+              Make the approved corrections across the form, optionally add a correction note on the Sign-off tab, and click <strong>Resubmit for Approval</strong> when ready.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {status === "NEEDS_REVISION" && (
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-semibold text-rose-700 dark:text-rose-300">Returned for Revision</p>
+            <p className="text-muted-foreground">Review supervisor feedback in Revision History, update the figures, and resubmit for approval.</p>
+          </div>
+        </div>
+      )}
+
       {/* Navigation Tabs */}
       <div className="flex border-b border-border overflow-x-auto gap-1.5">
         {tabs.map((tab) => (
@@ -706,6 +927,8 @@ export default function PostMajorityMonthlyReportForm({
         ))}
       </div>
 
+      <FormLockContext.Provider value={isLocked}>
+      <fieldset disabled={isLocked} className="space-y-4">
       {/* TAB 1: Sections 1 & 2 */}
       {activeTab === "caseload" && (
         <div className="space-y-5">
@@ -715,6 +938,7 @@ export default function PostMajorityMonthlyReportForm({
               <div>
                 <Label className="text-xs">Reporting Month *</Label>
                 <Select
+                  disabled={isLocked}
                   value={String(form.period_and_staff.reporting_month)}
                   onValueChange={(v) => updateField("period_and_staff", "reporting_month", Number(v))}
                 >
@@ -729,6 +953,7 @@ export default function PostMajorityMonthlyReportForm({
               <div>
                 <Label className="text-xs">Reporting Year *</Label>
                 <Select
+                  disabled={isLocked}
                   value={String(form.period_and_staff.reporting_year)}
                   onValueChange={(v) => updateField("period_and_staff", "reporting_year", Number(v))}
                 >
@@ -1093,15 +1318,15 @@ export default function PostMajorityMonthlyReportForm({
               </span>
             </label>
 
-            {status === "SUBMITTED" && (
+            {status === "CORRECTION_APPROVED" && (
               <div className="pt-2 border-t border-primary/15 space-y-1.5">
                 <Label className="text-xs flex items-center gap-1.5">
-                  <LockOpen className="w-3.5 h-3.5 text-amber-500" /> Correction Reason (Required for updating a submitted report)
+                  <LockOpen className="w-3.5 h-3.5 text-amber-500" /> Correction Note (Recorded in audit history)
                 </Label>
                 <Input
                   value={correctionReason}
                   onChange={(e) => setCorrectionReason(e.target.value)}
-                  placeholder="Describe what is being corrected and why (recorded in audit log)..."
+                  placeholder="Briefly summarize the approved correction made..."
                   className="h-8 text-xs"
                 />
               </div>
@@ -1109,13 +1334,21 @@ export default function PostMajorityMonthlyReportForm({
           </div>
         </div>
       )}
+      </fieldset>
+      </FormLockContext.Provider>
 
       {/* Persistent Action Footer */}
       <div className="pt-4 border-t border-border flex flex-wrap items-center justify-between gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={saving || status === "SUBMITTED"} onClick={() => handleSave("draft")} className="gap-1.5">
-          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-          Save Draft
-        </Button>
+        {!isLocked ? (
+          <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => handleSave("draft")} className="gap-1.5">
+            {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+            {status === "CORRECTION_APPROVED" ? "Save Correction Draft" : "Save Draft"}
+          </Button>
+        ) : (
+          <span className="text-xs text-muted-foreground flex items-center gap-1.5">
+            <Lock className="w-3.5 h-3.5" /> Editing is locked in {status.replace(/_/g, " ")} state.
+          </span>
+        )}
 
         <div className="flex flex-wrap items-center gap-2">
           {onClose && (
@@ -1123,15 +1356,10 @@ export default function PostMajorityMonthlyReportForm({
               Close
             </Button>
           )}
-          {status === "SUBMITTED" ? (
-            <Button type="button" size="sm" disabled={saving} onClick={() => handleSave("correction")} className="gap-1.5">
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              Save Audited Correction
-            </Button>
-          ) : (
+          {!isLocked && (
             <Button type="button" size="sm" disabled={saving} onClick={() => handleSave("submit")} className="gap-1.5">
               {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              Submit Monthly Report
+              {status === "CORRECTION_APPROVED" ? "Resubmit for Approval" : "Submit for Approval"}
             </Button>
           )}
         </div>

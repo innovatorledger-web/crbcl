@@ -2,28 +2,32 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.audit.service import AuditService
 from app.core.database import get_db
 from app.models.document import Document
 from app.models.reporting_qa import SavedReport
-from app.models.team import Team
+from app.models.role import Role, UserRole
+from app.models.team import Team, TeamMembership, UserTeamAccess
 from app.models.user import User
 from app.permissions.constants import Permissions
 from app.permissions.dependencies import require_any_permission
 from app.permissions.service import PermissionService
 from app.services.file_security import generate_signed_file_url
+from app.services.notification_service import NotificationService
 from app.services.post_majority_report_service import (
     MONTH_NAMES,
     POST_MAJORITY_DATASET_KEY,
+    PostMajorityCorrectionRequest,
     PostMajorityReportPayload,
     PostMajorityReviewAction,
     build_csv_export,
@@ -31,10 +35,67 @@ from app.services.post_majority_report_service import (
 )
 from app.storage.service import StorageService
 
+logger = logging.getLogger("crbcl.post_majority_reports")
+
 router = APIRouter(prefix="/post-majority/monthly-reports", tags=["Post-Majority Monthly Reports"])
 
 _ALLOWED_ATTACHMENT_EXTS = {".pdf", ".docx", ".xlsx", ".csv", ".png", ".jpg", ".jpeg"}
 _MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024
+
+SUPERVISOR_OR_HIGHER_ROLES = {
+    "supervisor",
+    "director_manager",
+    "executive_director",
+    "ceo",
+    "chief_executive_officer",
+    "it_admin",
+    "admin",
+    "system_admin",
+    "administrator",
+}
+GLOBAL_REVIEW_ROLES = {
+    "executive_director",
+    "ceo",
+    "chief_executive_officer",
+    "it_admin",
+    "admin",
+    "system_admin",
+    "administrator",
+}
+
+EDITABLE_STATUSES = {"DRAFT", "NEEDS_REVISION", "CORRECTION_APPROVED"}
+
+
+def _raise_lock_conflict(current_status: str) -> None:
+    if current_status == "APPROVED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": {
+                    "code": "REPORT_APPROVED_LOCKED",
+                    "message": "This report is approved and final. Request supervisor correction approval before editing.",
+                }
+            },
+        )
+    if current_status == "CORRECTION_REQUESTED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": {
+                    "code": "CORRECTION_PENDING_APPROVAL",
+                    "message": "Correction request is awaiting supervisor or higher approval before editing.",
+                }
+            },
+        )
+    raise HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "error": {
+                "code": "REPORT_UNDER_REVIEW",
+                "message": "This report is submitted and awaiting supervisor review.",
+            }
+        },
+    )
 
 
 async def _authorize_post_majority_access(user: User, db: AsyncSession) -> tuple[Team, bool]:
@@ -58,9 +119,97 @@ async def _authorize_post_majority_access(user: User, db: AsyncSession) -> tuple
         )
 
     is_admin = await perm_service.is_super_admin(user.id)
+    user_roles = await perm_service.get_user_roles(user.id)
     perms = await perm_service.get_user_permissions(user.id)
-    can_review = is_admin or bool(perms & {Permissions.CASE_APPROVE, Permissions.REPORT_SAVE})
+    can_review = is_admin or bool(user_roles & SUPERVISOR_OR_HIGHER_ROLES) or bool(perms & {Permissions.CASE_APPROVE})
     return team, can_review
+
+
+async def _notify_supervisors_or_higher(
+    db: AsyncSession,
+    team_id: uuid.UUID,
+    exclude_user_id: uuid.UUID | None,
+    event_type: str,
+    title: str,
+    message: str,
+    report_id: uuid.UUID,
+    priority: str = "HIGH",
+) -> None:
+    """Notify active Team 22 supervisors and higher executive/admin roles."""
+    try:
+        role_stmt = (
+            select(User.id, func.lower(Role.key))
+            .join(UserRole, UserRole.user_id == User.id)
+            .join(Role, Role.id == UserRole.role_id)
+            .where(
+                User.is_active == True,  # noqa: E712
+                User.deleted_at.is_(None),
+                Role.is_active == True,  # noqa: E712
+                func.lower(Role.key).in_(SUPERVISOR_OR_HIGHER_ROLES),
+            )
+        )
+        role_rows = (await db.execute(role_stmt)).all()
+        if not role_rows:
+            return
+
+        tm_stmt = select(TeamMembership.user_id).where(
+            TeamMembership.team_id == team_id,
+            TeamMembership.is_active == True,  # noqa: E712
+        )
+        ta_stmt = select(UserTeamAccess.user_id).where(
+            UserTeamAccess.team_id == team_id,
+            UserTeamAccess.is_active == True,  # noqa: E712
+        )
+        team_user_ids = set((await db.execute(tm_stmt)).scalars().all()) | set(
+            (await db.execute(ta_stmt)).scalars().all()
+        )
+
+        recipients: set[uuid.UUID] = set()
+        for uid, role_key in role_rows:
+            if exclude_user_id and uid == exclude_user_id:
+                continue
+            if role_key in GLOBAL_REVIEW_ROLES or uid in team_user_ids:
+                recipients.add(uid)
+
+        notif_svc = NotificationService(db)
+        for rid in recipients:
+            await notif_svc.notify_user(
+                recipient_id=rid,
+                event_type=event_type,
+                title=title,
+                message=message,
+                related_entity_type="post_majority_report",
+                related_entity_id=report_id,
+                priority=priority,
+            )
+    except Exception as exc:
+        logger.warning("Failed to dispatch supervisor notification for %s: %s", report_id, exc)
+
+
+async def _notify_report_owner(
+    db: AsyncSession,
+    recipient_id: uuid.UUID | None,
+    actor_id: uuid.UUID,
+    event_type: str,
+    title: str,
+    message: str,
+    report_id: uuid.UUID,
+    priority: str = "NORMAL",
+) -> None:
+    if not recipient_id or recipient_id == actor_id:
+        return
+    try:
+        await NotificationService(db).notify_user(
+            recipient_id=recipient_id,
+            event_type=event_type,
+            title=title,
+            message=message,
+            related_entity_type="post_majority_report",
+            related_entity_id=report_id,
+            priority=priority,
+        )
+    except Exception as exc:
+        logger.warning("Failed to dispatch owner notification for %s: %s", report_id, exc)
 
 
 async def _get_report_or_404(report_id: uuid.UUID, db: AsyncSession) -> SavedReport:
@@ -110,6 +259,7 @@ def _serialize_report(
     attachment_count: int | None = None,
 ) -> dict[str, Any]:
     cfg = dict(report.configuration or {})
+    rep_status = cfg.get("status", "DRAFT")
     data = cfg.get("data") or {}
     period = data.get("period_and_staff") or {}
     caseload = data.get("caseload") or {}
@@ -119,7 +269,7 @@ def _serialize_report(
     return {
         "id": str(report.id),
         "name": report.name,
-        "status": cfg.get("status", "DRAFT"),
+        "status": rep_status,
         "version": report.version,
         "owner_user_id": str(report.owner_user_id),
         "team_id": str(report.team_id) if report.team_id else None,
@@ -131,6 +281,11 @@ def _serialize_report(
         "consistency_flags": cfg.get("consistency_flags") or [],
         "revision_history": cfg.get("revision_history") or [],
         "submitted_at": cfg.get("submitted_at"),
+        "approved_at": cfg.get("approved_at"),
+        "approved_by_name": cfg.get("approved_by_name"),
+        "correction_request": cfg.get("correction_request"),
+        "is_locked": rep_status in ("SUBMITTED", "APPROVED", "CORRECTION_REQUESTED"),
+        "can_edit": rep_status in EDITABLE_STATUSES,
         "created_at": report.created_at.isoformat() if report.created_at else None,
         "updated_at": report.updated_at.isoformat() if report.updated_at else None,
         "attachment_count": files_cnt,
@@ -237,6 +392,11 @@ async def create_post_majority_report(
     report_status = "SUBMITTED" if payload.action == "submit" else "DRAFT"
     flags = compute_consistency_flags(payload)
     data_dict = payload.model_dump(mode="json", exclude={"action", "correction_reason"})
+    title = _build_report_title(
+        payload.period_and_staff.reporting_year,
+        payload.period_and_staff.reporting_month,
+        payload.period_and_staff.staff_name,
+    )
 
     revision_entry = {
         "version": 1,
@@ -249,11 +409,7 @@ async def create_post_majority_report(
     }
 
     report = SavedReport(
-        name=_build_report_title(
-            payload.period_and_staff.reporting_year,
-            payload.period_and_staff.reporting_month,
-            payload.period_and_staff.staff_name,
-        ),
+        name=title,
         description="Young Adulthood / Post-Majority monthly statistical service report",
         dataset_key=POST_MAJORITY_DATASET_KEY,
         owner_user_id=user.id,
@@ -262,6 +418,10 @@ async def create_post_majority_report(
         configuration={
             "status": report_status,
             "submitted_at": now_iso if report_status == "SUBMITTED" else None,
+            "approved_at": None,
+            "approved_by_id": None,
+            "approved_by_name": None,
+            "correction_request": None,
             "data": data_dict,
             "consistency_flags": flags,
             "revision_history": [revision_entry],
@@ -281,6 +441,18 @@ async def create_post_majority_report(
         after_data={"status": report_status, "version": 1, "year": payload.period_and_staff.reporting_year, "month": payload.period_and_staff.reporting_month},
         ip_address=request.client.host if request.client else None,
     )
+
+    if report_status == "SUBMITTED":
+        await _notify_supervisors_or_higher(
+            db,
+            team_id=team.id,
+            exclude_user_id=user.id,
+            event_type="POST_MAJORITY_REPORT_SUBMITTED",
+            title="Monthly Statistics Report Awaiting Approval",
+            message=f"{user.full_name or user.email} submitted '{title}' for supervisor or higher approval.",
+            report_id=report.id,
+            priority="HIGH",
+        )
 
     await db.commit()
     await db.refresh(report)
@@ -326,7 +498,7 @@ async def update_post_majority_report(
     ),
     db: AsyncSession = Depends(get_db),
 ):
-    _, can_review = await _authorize_post_majority_access(user, db)
+    team, can_review = await _authorize_post_majority_access(user, db)
     report = await _get_report_or_404(report_id, db)
     if not can_review and report.owner_user_id != user.id:
         raise HTTPException(
@@ -336,6 +508,8 @@ async def update_post_majority_report(
 
     cfg = dict(report.configuration or {})
     prev_status = cfg.get("status", "DRAFT")
+    if prev_status not in EDITABLE_STATUSES:
+        _raise_lock_conflict(prev_status)
 
     if payload.action == "submit":
         if not payload.declaration.attested:
@@ -349,20 +523,25 @@ async def update_post_majority_report(
                 detail={"error": {"code": "STAFF_NAME_REQUIRED", "message": "Staff name is required before submitting."}},
             )
 
-    if payload.action == "correction" or (prev_status == "SUBMITTED" and payload.action != "draft"):
+    if payload.action == "submit":
         next_status = "SUBMITTED"
-        rev_action = "AUDITED_CORRECTION"
-    elif payload.action == "submit":
-        next_status = "SUBMITTED"
-        rev_action = "SUBMITTED"
+        rev_action = "RESUBMITTED_AFTER_CORRECTION" if prev_status == "CORRECTION_APPROVED" else "SUBMITTED"
+        correction_request_obj = None
     else:
-        next_status = "DRAFT" if prev_status in ("DRAFT", "NEEDS_REVISION") else prev_status
-        rev_action = "SAVED_DRAFT" if next_status == "DRAFT" else "AUDITED_CORRECTION"
+        next_status = "CORRECTION_APPROVED" if prev_status == "CORRECTION_APPROVED" else "DRAFT"
+        rev_action = "SAVED_CORRECTION_DRAFT" if prev_status == "CORRECTION_APPROVED" else "SAVED_DRAFT"
+        correction_request_obj = cfg.get("correction_request")
 
     now_iso = datetime.now(UTC).isoformat()
     next_version = int(report.version or 1) + 1
     flags = compute_consistency_flags(payload)
     data_dict = payload.model_dump(mode="json", exclude={"action", "correction_reason"})
+    title = _build_report_title(
+        payload.period_and_staff.reporting_year,
+        payload.period_and_staff.reporting_month,
+        payload.period_and_staff.staff_name,
+    )
+
     history = list(cfg.get("revision_history") or [])
     history.append(
         {
@@ -372,21 +551,22 @@ async def update_post_majority_report(
             "actor_name": user.full_name or user.email,
             "action": rev_action,
             "status": next_status,
-            "reason": (payload.correction_reason or "").strip() or ("Report submitted" if rev_action == "SUBMITTED" else "Updated statistics"),
+            "reason": (payload.correction_reason or "").strip()
+            or ("Resubmitted for approval" if rev_action == "RESUBMITTED_AFTER_CORRECTION" else "Submitted for approval" if rev_action == "SUBMITTED" else "Updated draft"),
         }
     )
 
-    report.name = _build_report_title(
-        payload.period_and_staff.reporting_year,
-        payload.period_and_staff.reporting_month,
-        payload.period_and_staff.staff_name,
-    )
+    report.name = title
     report.version = next_version
     report.updated_by = user.id
     report.updated_at = datetime.now(UTC)
     report.configuration = {
         "status": next_status,
-        "submitted_at": now_iso if next_status == "SUBMITTED" and not cfg.get("submitted_at") else cfg.get("submitted_at") or (now_iso if next_status == "SUBMITTED" else None),
+        "submitted_at": now_iso if next_status == "SUBMITTED" else cfg.get("submitted_at"),
+        "approved_at": cfg.get("approved_at") if next_status != "SUBMITTED" else None,
+        "approved_by_id": cfg.get("approved_by_id") if next_status != "SUBMITTED" else None,
+        "approved_by_name": cfg.get("approved_by_name") if next_status != "SUBMITTED" else None,
+        "correction_request": correction_request_obj,
         "data": data_dict,
         "consistency_flags": flags,
         "revision_history": history,
@@ -400,6 +580,115 @@ async def update_post_majority_report(
         before_data={"status": prev_status, "version": next_version - 1},
         after_data={"status": next_status, "version": next_version, "reason": payload.correction_reason},
         ip_address=request.client.host if request.client else None,
+    )
+
+    if next_status == "SUBMITTED":
+        await _notify_supervisors_or_higher(
+            db,
+            team_id=team.id,
+            exclude_user_id=user.id,
+            event_type="POST_MAJORITY_REPORT_SUBMITTED",
+            title="Monthly Statistics Report Awaiting Approval",
+            message=f"{user.full_name or user.email} submitted '{title}' for supervisor or higher approval.",
+            report_id=report.id,
+            priority="HIGH",
+        )
+
+    await db.commit()
+    await db.refresh(report)
+    attachments = await _list_report_attachments(report.id, db)
+    return _serialize_report(report, attachments=attachments)
+
+
+@router.post("/{report_id}/request-correction")
+async def request_post_majority_correction(
+    report_id: uuid.UUID,
+    payload: PostMajorityCorrectionRequest,
+    request: Request,
+    user: User = Depends(
+        require_any_permission(
+            Permissions.CASE_READ,
+            Permissions.CLIENT_READ,
+            Permissions.REPORT_READ,
+            Permissions.REPORT_SAVE,
+        )
+    ),
+    db: AsyncSession = Depends(get_db),
+):
+    """Request supervisor or higher approval to unlock a final APPROVED report for correction."""
+    team, can_review = await _authorize_post_majority_access(user, db)
+    report = await _get_report_or_404(report_id, db)
+    if not can_review and report.owner_user_id != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"error": {"code": "FORBIDDEN", "message": "You cannot request correction for this report."}},
+        )
+
+    cfg = dict(report.configuration or {})
+    prev_status = cfg.get("status", "DRAFT")
+    if prev_status != "APPROVED":
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "error": {
+                    "code": "NOT_APPROVED",
+                    "message": "Correction approval requests apply only to final APPROVED reports.",
+                }
+            },
+        )
+
+    now_iso = datetime.now(UTC).isoformat()
+    next_version = int(report.version or 1) + 1
+    clean_reason = payload.reason.strip()
+    correction_request = {
+        "requested_by_id": str(user.id),
+        "requested_by_name": user.full_name or user.email,
+        "requested_at": now_iso,
+        "reason": clean_reason,
+    }
+    history = list(cfg.get("revision_history") or [])
+    history.append(
+        {
+            "version": next_version,
+            "timestamp": now_iso,
+            "actor_id": str(user.id),
+            "actor_name": user.full_name or user.email,
+            "action": "CORRECTION_REQUESTED",
+            "status": "CORRECTION_REQUESTED",
+            "reason": clean_reason,
+        }
+    )
+
+    cfg["status"] = "CORRECTION_REQUESTED"
+    cfg["correction_request"] = correction_request
+    cfg["revision_history"] = history
+    report.configuration = cfg
+    report.version = next_version
+    report.updated_by = user.id
+    report.updated_at = datetime.now(UTC)
+
+    await AuditService(db).log_event(
+        event_type="POST_MAJORITY_CORRECTION_REQUESTED",
+        user_id=user.id,
+        entity_type="saved_report",
+        entity_id=report.id,
+        before_data={"status": prev_status},
+        after_data={"status": "CORRECTION_REQUESTED", "reason": clean_reason},
+        ip_address=request.client.host if request.client else None,
+    )
+
+    await _notify_supervisors_or_higher(
+        db,
+        team_id=team.id,
+        exclude_user_id=user.id,
+        event_type="POST_MAJORITY_CORRECTION_REQUESTED",
+        title="Correction Approval Requested: Monthly Report",
+        message=(
+            f"{user.full_name or user.email} requested permission to edit final report '{report.name}'. "
+            f"Reason: {clean_reason}"
+        ),
+        report_id=report.id,
+        priority="HIGH",
     )
 
     await db.commit()
@@ -427,13 +716,73 @@ async def review_post_majority_report(
     if not can_review:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"error": {"code": "REVIEW_FORBIDDEN", "message": "Reviewer authorization required."}},
+            detail={"error": {"code": "REVIEW_FORBIDDEN", "message": "Supervisor or higher authorization required."}},
         )
 
     report = await _get_report_or_404(report_id, db)
     cfg = dict(report.configuration or {})
     prev_status = cfg.get("status", "DRAFT")
     now_iso = datetime.now(UTC).isoformat()
+    actor_name = user.full_name or user.email
+    notes = (payload.review_notes or "").strip()
+
+    if payload.decision == "APPROVE":
+        if prev_status != "SUBMITTED":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": {"code": "INVALID_TRANSITION", "message": "Only SUBMITTED reports can be finally approved."}},
+            )
+        next_status = "APPROVED"
+        rev_action = "APPROVED_FINAL"
+        cfg["approved_at"] = now_iso
+        cfg["approved_by_id"] = str(user.id)
+        cfg["approved_by_name"] = actor_name
+        cfg["correction_request"] = None
+        notif_event = ("POST_MAJORITY_REPORT_APPROVED", "Monthly Report Approved (Final)", f"{actor_name} approved '{report.name}' as final.", "NORMAL")
+    elif payload.decision == "RETURN_FOR_REVISION":
+        if prev_status != "SUBMITTED":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": {"code": "INVALID_TRANSITION", "message": "Only SUBMITTED reports can be returned for revision."}},
+            )
+        next_status = "NEEDS_REVISION"
+        rev_action = "RETURNED_FOR_REVISION"
+        notif_event = (
+            "POST_MAJORITY_REPORT_REVISION_REQUESTED",
+            "Monthly Report Returned for Revision",
+            f"{actor_name} returned '{report.name}' for revision.{f' Notes: {notes}' if notes else ''}",
+            "HIGH",
+        )
+    elif payload.decision == "APPROVE_CORRECTION":
+        if prev_status != "CORRECTION_REQUESTED":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": {"code": "INVALID_TRANSITION", "message": "Report does not have a pending correction request."}},
+            )
+        next_status = "CORRECTION_APPROVED"
+        rev_action = "CORRECTION_APPROVED"
+        notif_event = (
+            "POST_MAJORITY_CORRECTION_APPROVED",
+            "Correction Approved: Report Unlocked for Editing",
+            f"{actor_name} approved your correction request on '{report.name}'. You may now edit and resubmit for final approval.",
+            "HIGH",
+        )
+    else:  # DECLINE_CORRECTION
+        if prev_status != "CORRECTION_REQUESTED":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={"error": {"code": "INVALID_TRANSITION", "message": "Report does not have a pending correction request."}},
+            )
+        next_status = "APPROVED"
+        rev_action = "CORRECTION_DECLINED"
+        cfg["correction_request"] = None
+        notif_event = (
+            "POST_MAJORITY_CORRECTION_DECLINED",
+            "Correction Request Declined",
+            f"{actor_name} declined the correction request on '{report.name}'; the approved report remains final.{f' Reason: {notes}' if notes else ''}",
+            "NORMAL",
+        )
+
     next_version = int(report.version or 1) + 1
     history = list(cfg.get("revision_history") or [])
     history.append(
@@ -441,14 +790,14 @@ async def review_post_majority_report(
             "version": next_version,
             "timestamp": now_iso,
             "actor_id": str(user.id),
-            "actor_name": user.full_name or user.email,
-            "action": f"REVIEW_{payload.status}",
-            "status": payload.status,
-            "reason": (payload.review_notes or "").strip() or f"Reviewer set status to {payload.status}",
+            "actor_name": actor_name,
+            "action": rev_action,
+            "status": next_status,
+            "reason": notes or f"Supervisor decision: {payload.decision}",
         }
     )
 
-    cfg["status"] = payload.status
+    cfg["status"] = next_status
     cfg["revision_history"] = history
     report.configuration = cfg
     report.version = next_version
@@ -461,8 +810,19 @@ async def review_post_majority_report(
         entity_type="saved_report",
         entity_id=report.id,
         before_data={"status": prev_status},
-        after_data={"status": payload.status, "notes": payload.review_notes},
+        after_data={"status": next_status, "decision": payload.decision, "notes": notes},
         ip_address=request.client.host if request.client else None,
+    )
+
+    await _notify_report_owner(
+        db,
+        recipient_id=report.owner_user_id,
+        actor_id=user.id,
+        event_type=notif_event[0],
+        title=notif_event[1],
+        message=notif_event[2],
+        report_id=report.id,
+        priority=notif_event[3],
     )
 
     await db.commit()
@@ -493,10 +853,15 @@ async def delete_post_majority_draft(
         )
 
     rep_status = (report.configuration or {}).get("status", "DRAFT")
-    if rep_status == "SUBMITTED":
+    if rep_status != "DRAFT":
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail={"error": {"code": "SUBMITTED_PROTECTED", "message": "Submitted reports are preserved in the audit log and cannot be deleted; record an audited correction instead."}},
+            detail={
+                "error": {
+                    "code": "NON_DRAFT_PROTECTED",
+                    "message": "Submitted, approved, or correction-tracked reports are preserved in the audit log and cannot be deleted.",
+                }
+            },
         )
 
     report.is_deleted = True
@@ -562,6 +927,10 @@ async def upload_post_majority_attachment(
             detail={"error": {"code": "FORBIDDEN", "message": "Not authorized to attach files to this report."}},
         )
 
+    rep_status = (report.configuration or {}).get("status", "DRAFT")
+    if rep_status not in EDITABLE_STATUSES:
+        _raise_lock_conflict(rep_status)
+
     filename = os.path.basename(file.filename or "attachment.pdf")
     _, ext = os.path.splitext(filename.lower())
     if ext not in _ALLOWED_ATTACHMENT_EXTS:
@@ -619,6 +988,10 @@ async def delete_post_majority_attachment(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"error": {"code": "FORBIDDEN", "message": "Not authorized to remove attachments from this report."}},
         )
+
+    rep_status = (report.configuration or {}).get("status", "DRAFT")
+    if rep_status not in EDITABLE_STATUSES:
+        _raise_lock_conflict(rep_status)
 
     res = await db.execute(
         select(Document).where(

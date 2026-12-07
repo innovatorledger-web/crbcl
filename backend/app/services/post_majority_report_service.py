@@ -220,12 +220,16 @@ class PostMajorityReportPayload(BaseModel):
     cultural_mentorship: CulturalMentorshipSection = Field(default_factory=CulturalMentorshipSection)
     summary: SummarySection = Field(default_factory=SummarySection)
     declaration: DeclarationSection = Field(default_factory=DeclarationSection)
-    action: Literal["draft", "submit", "correction"] = "draft"
+    action: Literal["draft", "submit"] = "draft"
     correction_reason: str = ""
 
 
+class PostMajorityCorrectionRequest(BaseModel):
+    reason: str = Field(..., min_length=3, max_length=1000)
+
+
 class PostMajorityReviewAction(BaseModel):
-    status: Literal["NEEDS_REVISION", "SUBMITTED"]
+    decision: Literal["APPROVE", "RETURN_FOR_REVISION", "APPROVE_CORRECTION", "DECLINE_CORRECTION"]
     review_notes: str = ""
 
 

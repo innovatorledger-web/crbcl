@@ -19,6 +19,9 @@ export const postMajorityReportsApi = {
   update: (reportId, payload) =>
     api.patch(`/api/v1/post-majority/monthly-reports/${reportId}`, payload),
 
+  requestCorrection: (reportId, reason) =>
+    api.post(`/api/v1/post-majority/monthly-reports/${reportId}/request-correction`, { reason }),
+
   review: (reportId, payload) =>
     api.post(`/api/v1/post-majority/monthly-reports/${reportId}/review`, payload),
 

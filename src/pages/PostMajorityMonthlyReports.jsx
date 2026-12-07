@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { postMajorityReportsApi } from "@/api/postMajorityReports";
 import { useAuth } from "@/context/AuthContext";
 import PostMajorityMonthlyReportForm, { MONTH_OPTIONS } from "@/components/post_majority/PostMajorityMonthlyReportForm";
@@ -21,6 +21,10 @@ import {
   Paperclip,
   RotateCcw,
   Lock,
+  LockOpen,
+  CheckCircle2,
+  Eye,
+  XCircle,
 } from "lucide-react";
 
 function metricSummaryText(metric) {
@@ -31,9 +35,27 @@ function metricSummaryText(metric) {
   return "Not Reported";
 }
 
+function StatusPill({ status }) {
+  switch (status) {
+    case "APPROVED":
+      return <Badge className="bg-emerald-600 hover:bg-emerald-600 text-white">APPROVED (FINAL)</Badge>;
+    case "CORRECTION_REQUESTED":
+      return <Badge variant="outline" className="border-amber-500 text-amber-600 dark:text-amber-400">CORRECTION REQUESTED</Badge>;
+    case "CORRECTION_APPROVED":
+      return <Badge variant="outline" className="border-emerald-500 text-emerald-600 dark:text-emerald-400">CORRECTION APPROVED</Badge>;
+    case "NEEDS_REVISION":
+      return <Badge variant="destructive">NEEDS REVISION</Badge>;
+    case "SUBMITTED":
+      return <Badge>SUBMITTED</Badge>;
+    default:
+      return <Badge variant="secondary">DRAFT</Badge>;
+  }
+}
+
 export default function PostMajorityMonthlyReports() {
   const { user } = useAuth();
   const { toast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const [reports, setReports] = useState([]);
   const [canReview, setCanReview] = useState(false);
@@ -44,8 +66,28 @@ export default function PostMajorityMonthlyReports() {
   const [monthFilter, setMonthFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
 
-  // Editor state: null -> list view, "new" -> new form, "<uuid>" -> edit report
-  const [editingReportId, setEditingReportId] = useState(null);
+  const reportIdParam = searchParams.get("reportId");
+  const [editingReportId, setEditingReportId] = useState(reportIdParam || null);
+
+  useEffect(() => {
+    if (reportIdParam) {
+      setEditingReportId(reportIdParam);
+    }
+  }, [reportIdParam]);
+
+  const openEditor = (id) => {
+    setEditingReportId(id);
+    if (id && id !== "new") {
+      setSearchParams({ reportId: id }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
+
+  const closeEditor = () => {
+    setEditingReportId(null);
+    setSearchParams({}, { replace: true });
+  };
 
   const loadReports = useCallback(async () => {
     setLoading(true);
@@ -89,15 +131,39 @@ export default function PostMajorityMonthlyReports() {
     }
   };
 
-  const handleReturnForRevision = async (rep) => {
-    const notes = window.prompt("Enter revision note for the staff member:", "Please review flagged consistency items.");
-    if (notes === null) return;
+  const handleReviewDecision = async (rep, decision, promptLabel) => {
+    let notes = "";
+    if (promptLabel) {
+      const input = window.prompt(promptLabel, "");
+      if (input === null) return;
+      notes = input;
+    }
     try {
-      await postMajorityReportsApi.review(rep.id, { status: "NEEDS_REVISION", review_notes: notes });
-      toast({ title: "Returned for revision", description: "Report status updated to NEEDS_REVISION." });
+      const updated = await postMajorityReportsApi.review(rep.id, { decision, review_notes: notes });
+      toast({
+        title: `Status updated: ${updated.status}`,
+        description: `Version v${updated.version} recorded in audit log.`,
+      });
       loadReports();
     } catch (err) {
-      toast({ title: "Action failed", description: err.message || "Could not update status.", variant: "destructive" });
+      toast({ title: "Action failed", description: err.message || "Could not update report status.", variant: "destructive" });
+    }
+  };
+
+  const handleRequestCorrection = async (rep) => {
+    const reason = window.prompt("Enter the reason this final report needs correction:", "");
+    if (!reason || reason.trim().length < 3) {
+      if (reason !== null) {
+        toast({ title: "Reason required", description: "Please enter at least 3 characters.", variant: "destructive" });
+      }
+      return;
+    }
+    try {
+      await postMajorityReportsApi.requestCorrection(rep.id, reason.trim());
+      toast({ title: "Correction Approval Requested", description: "Supervisors and higher leadership have been notified." });
+      loadReports();
+    } catch (err) {
+      toast({ title: "Request failed", description: err.message || "Could not request correction approval.", variant: "destructive" });
     }
   };
 
@@ -131,11 +197,11 @@ export default function PostMajorityMonthlyReports() {
               </Link>
             </Button>
             {editingReportId ? (
-              <Button variant="secondary" size="sm" onClick={() => { setEditingReportId(null); loadReports(); }}>
+              <Button variant="secondary" size="sm" onClick={() => { closeEditor(); loadReports(); }}>
                 Back to Reports Register
               </Button>
             ) : (
-              <Button size="sm" onClick={() => setEditingReportId("new")} className="gap-1.5">
+              <Button size="sm" onClick={() => openEditor("new")} className="gap-1.5">
                 <Plus className="w-4 h-4" /> New Monthly Report
               </Button>
             )}
@@ -148,10 +214,10 @@ export default function PostMajorityMonthlyReports() {
           <CardHeader className="pb-3">
             <CardTitle className="text-base flex items-center gap-2">
               <FileText className="w-4 h-4 text-primary" />
-              {editingReportId === "new" ? "New Monthly Statistical Report" : "Edit Monthly Statistical Report"}
+              {editingReportId === "new" ? "New Monthly Statistical Report" : "Monthly Statistical Report"}
             </CardTitle>
             <CardDescription>
-              All counts distinguish 0 from Blank (Not Reported), Unknown, and N/A. Submissions preserve audited correction history.
+              Final approved reports lock automatically; edits after approval require supervisor or higher correction approval and resubmission.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -159,11 +225,12 @@ export default function PostMajorityMonthlyReports() {
               reportId={editingReportId === "new" ? null : editingReportId}
               staffName={user?.full_name || ""}
               staffPosition={Array.isArray(user?.roles) ? String(user.roles[0] || "") : String(user?.role || "")}
+              canReview={canReview}
               onSaved={() => {
                 loadReports();
               }}
               onClose={() => {
-                setEditingReportId(null);
+                closeEditor();
                 loadReports();
               }}
             />
@@ -195,13 +262,16 @@ export default function PostMajorityMonthlyReports() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="w-44">
+            <div className="w-52">
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="h-9 text-xs"><SelectValue placeholder="All Statuses" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Statuses</SelectItem>
                   <SelectItem value="DRAFT">Draft</SelectItem>
-                  <SelectItem value="SUBMITTED">Submitted</SelectItem>
+                  <SelectItem value="SUBMITTED">Submitted (Pending Approval)</SelectItem>
+                  <SelectItem value="APPROVED">Approved (Final)</SelectItem>
+                  <SelectItem value="CORRECTION_REQUESTED">Correction Requested</SelectItem>
+                  <SelectItem value="CORRECTION_APPROVED">Correction Approved (Unlocked)</SelectItem>
                   <SelectItem value="NEEDS_REVISION">Needs Revision</SelectItem>
                 </SelectContent>
               </Select>
@@ -221,7 +291,7 @@ export default function PostMajorityMonthlyReports() {
               title="No monthly statistics reports yet"
               description="Create your first Young Adulthood / Post-Majority monthly report directly in CRBCL without Excel."
               action={
-                <Button onClick={() => setEditingReportId("new")} className="gap-1.5">
+                <Button onClick={() => openEditor("new")} className="gap-1.5">
                   <Plus className="w-4 h-4" /> Create Monthly Report
                 </Button>
               }
@@ -231,15 +301,14 @@ export default function PostMajorityMonthlyReports() {
               {reports.map((rep) => {
                 const mLabel = MONTH_OPTIONS.find((m) => m.value === rep.reporting_month)?.label || `Month ${rep.reporting_month}`;
                 const flagsCount = (rep.consistency_flags || []).length;
+                const isEditable = ["DRAFT", "NEEDS_REVISION", "CORRECTION_APPROVED"].includes(rep.status);
                 return (
                   <Card key={rep.id} className="hover:border-primary/40 transition-colors">
                     <CardContent className="p-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
                       <div className="space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-semibold text-foreground text-sm">{rep.name}</span>
-                          <Badge variant={rep.status === "SUBMITTED" ? "default" : rep.status === "NEEDS_REVISION" ? "destructive" : "secondary"}>
-                            {rep.status}
-                          </Badge>
+                          <StatusPill status={rep.status} />
                           <Badge variant="outline" className="text-[11px]">v{rep.version}</Badge>
                           {flagsCount > 0 && (
                             <Badge variant="outline" className="text-[11px] border-amber-500/40 text-amber-600 dark:text-amber-400 gap-1">
@@ -258,11 +327,17 @@ export default function PostMajorityMonthlyReports() {
                           Active Cases: <strong>{metricSummaryText(rep.active_cases_metric)}</strong> •
                           Updated {rep.updated_at ? new Date(rep.updated_at).toLocaleDateString() : "—"}
                         </p>
+                        {rep.status === "CORRECTION_REQUESTED" && rep.correction_request?.reason && (
+                          <p className="text-xs text-amber-600 dark:text-amber-400">
+                            Correction Request by {rep.correction_request.requested_by_name}: "{rep.correction_request.reason}"
+                          </p>
+                        )}
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
-                        <Button size="sm" variant="outline" onClick={() => setEditingReportId(rep.id)} className="h-8 text-xs gap-1">
-                          <Pencil className="w-3.5 h-3.5" /> {rep.status === "SUBMITTED" ? "View / Correct" : "Edit Draft"}
+                        <Button size="sm" variant="outline" onClick={() => openEditor(rep.id)} className="h-8 text-xs gap-1">
+                          {isEditable ? <Pencil className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          {isEditable ? (rep.status === "CORRECTION_APPROVED" ? "Edit Correction" : "Edit Draft") : "Open"}
                         </Button>
                         <Button
                           size="sm"
@@ -277,12 +352,59 @@ export default function PostMajorityMonthlyReports() {
                         >
                           <Download className="w-3.5 h-3.5" /> CSV
                         </Button>
+
                         {canReview && rep.status === "SUBMITTED" && (
-                          <Button size="sm" variant="ghost" onClick={() => handleReturnForRevision(rep)} className="h-8 text-xs gap-1 text-amber-600">
-                            <RotateCcw className="w-3.5 h-3.5" /> Request Revision
+                          <>
+                            <Button
+                              size="sm"
+                              onClick={() => handleReviewDecision(rep, "APPROVE", "Optional approval notes:")}
+                              className="h-8 text-xs gap-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              <CheckCircle2 className="w-3.5 h-3.5" /> Approve (Final)
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleReviewDecision(rep, "RETURN_FOR_REVISION", "Enter revision notes for staff:")}
+                              className="h-8 text-xs gap-1 text-amber-600"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" /> Return
+                            </Button>
+                          </>
+                        )}
+
+                        {canReview && rep.status === "CORRECTION_REQUESTED" && (
+                          <>
+                            <Button
+                              size="sm"
+                              onClick={() => handleReviewDecision(rep, "APPROVE_CORRECTION", "Optional note for unlocking this report:")}
+                              className="h-8 text-xs gap-1"
+                            >
+                              <LockOpen className="w-3.5 h-3.5" /> Approve Correction
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => handleReviewDecision(rep, "DECLINE_CORRECTION", "Reason for declining correction request:")}
+                              className="h-8 text-xs gap-1 text-destructive"
+                            >
+                              <XCircle className="w-3.5 h-3.5" /> Decline
+                            </Button>
+                          </>
+                        )}
+
+                        {rep.status === "APPROVED" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleRequestCorrection(rep)}
+                            className="h-8 text-xs gap-1"
+                          >
+                            <LockOpen className="w-3.5 h-3.5" /> Request Correction
                           </Button>
                         )}
-                        {rep.status !== "SUBMITTED" && (
+
+                        {rep.status === "DRAFT" && (
                           <Button size="icon" variant="ghost" onClick={() => handleDeleteDraft(rep)} className="h-8 w-8 text-destructive" title="Delete draft">
                             <Trash2 className="w-3.5 h-3.5" />
                           </Button>

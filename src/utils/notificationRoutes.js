@@ -49,6 +49,9 @@ export function getNotificationTargetRoute(notif, currentUser = null) {
   if (type === "SECURITY_NEW_DEVICE_LOGIN") {
     return "/profile";
   }
+  if (entityType === "post_majority_report" || type.startsWith("POST_MAJORITY_")) {
+    return entityId ? `/post-majority/monthly-reports?reportId=${entityId}` : "/post-majority/monthly-reports";
+  }
 
   return null;
 }

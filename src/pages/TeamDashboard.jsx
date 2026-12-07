@@ -67,14 +67,17 @@ export default function TeamDashboard() {
   const [showReportDialog, setShowReportDialog] = useState(false);
   const [selectedMonthlyReportId, setSelectedMonthlyReportId] = useState(null);
   const [monthlyReports, setMonthlyReports] = useState([]);
+  const [canReviewMonthly, setCanReviewMonthly] = useState(false);
 
   const loadMonthlyReports = React.useCallback(async () => {
     if (teamId !== 22) return;
     try {
       const res = await postMajorityReportsApi.list();
       setMonthlyReports(Array.isArray(res?.items) ? res.items : []);
+      setCanReviewMonthly(Boolean(res?.can_review));
     } catch {
       setMonthlyReports([]);
+      setCanReviewMonthly(false);
     }
   }, [teamId]);
 
@@ -296,6 +299,7 @@ export default function TeamDashboard() {
           reportId={selectedMonthlyReportId}
           staffName={currentUser?.full_name || ""}
           staffPosition={Array.isArray(currentUser?.roles) ? String(currentUser.roles[0] || "") : String(currentUser?.role || "")}
+          canReview={canReviewMonthly}
           onSaved={() => loadMonthlyReports()}
         />
       )}
