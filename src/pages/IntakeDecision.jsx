@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, Send,
   FileText, Users, RotateCcw
 } from "lucide-react";
@@ -18,6 +18,8 @@ import { useToast } from "@/components/ui/use-toast";
 export default function IntakeDecision() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
   const { toast } = useToast();
 
   const [referral, setReferral] = useState(null);
@@ -147,7 +149,7 @@ export default function IntakeDecision() {
         description: `Referral ${referral.referral_number} has been placed in the supervisor approval queue.`,
       });
 
-      navigate(`/intake/${id}`);
+      navigate(`${basePath}/${id}`);
     } catch (err) {
       toast({ title: "Submission Failed", description: err.message, variant: "destructive" });
     } finally {
@@ -168,7 +170,7 @@ export default function IntakeDecision() {
       });
 
       setApproveModalOpen(false);
-      navigate(`/intake/${id}`);
+      navigate(`${basePath}/${id}`);
     } catch (err) {
       toast({ title: "Approval Failed", description: err.message, variant: "destructive" });
     } finally {
@@ -190,7 +192,7 @@ export default function IntakeDecision() {
         description: "Intake returned to worker with revision instructions.",
       });
       setReturnModalOpen(false);
-      navigate(`/intake/${id}`);
+      navigate(`${basePath}/${id}`);
     } catch (err) {
       toast({ title: "Return Failed", description: err.message, variant: "destructive" });
     } finally {
@@ -214,7 +216,7 @@ export default function IntakeDecision() {
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b pb-4">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => navigate(`/intake/${id}`)}>
+          <Button variant="ghost" size="icon" onClick={() => navigate(`${basePath}/${id}`)}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -412,7 +414,7 @@ export default function IntakeDecision() {
 
       {/* Worker Bottom Action Bar */}
       <div className="flex items-center justify-between pt-4 border-t">
-        <Button variant="outline" onClick={() => navigate(`/intake/${id}`)}>
+        <Button variant="outline" onClick={() => navigate(`${basePath}/${id}`)}>
           Cancel
         </Button>
 

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useLocation } from "react-router-dom";
 import { ArrowLeft, Shield, FileText, Lock, Link as LinkIcon,
   ExternalLink, Edit3, AlertCircle, History
 } from "lucide-react";
@@ -36,6 +36,8 @@ const DISPOSITION_BADGES = {
 export default function IntakeDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
   const { toast } = useToast();
 
   const [referral, setReferral] = useState(null);
@@ -109,7 +111,7 @@ export default function IntakeDetail() {
       {/* Header Breadcrumb & Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
         <div className="flex items-center gap-3">
-          <Button variant="ghost" size="icon" onClick={() => navigate("/intake")}>
+          <Button variant="ghost" size="icon" onClick={() => navigate(basePath)}>
             <ArrowLeft className="w-5 h-5" />
           </Button>
           <div>
@@ -179,7 +181,7 @@ export default function IntakeDetail() {
 
           {canEditDecision && (
             <Button
-              onClick={() => navigate(`/intake/${referral.id}/decision`)}
+              onClick={() => navigate(`${basePath}/${referral.id}/decision`)}
               className="bg-primary hover:bg-primary/90 text-primary-foreground gap-1.5 text-xs shadow-sm"
             >
               {referral.status === "PENDING_SUPERVISOR" ? (
@@ -249,7 +251,28 @@ export default function IntakeDetail() {
                     <span className="text-muted-foreground block">Community:</span>
                     <span className="font-semibold">{referral.community || "Unspecified"}</span>
                   </div>
+                  {referral.origin_agency && (
+                    <div>
+                      <span className="text-muted-foreground block">Originating Agency:</span>
+                      <span className="font-semibold">{referral.origin_agency}</span>
+                    </div>
+                  )}
+                  {referral.law_enforcement_involved && (
+                    <div>
+                      <span className="text-muted-foreground block">Law Enforcement:</span>
+                      <span className="font-semibold">
+                        {[referral.law_enforcement_file_number, referral.law_enforcement_officer_info].filter(Boolean).join(" • ") || "Involved"}
+                      </span>
+                    </div>
+                  )}
                 </div>
+
+                {referral.notes && (
+                  <div className="pt-2 border-t text-xs">
+                    <span className="text-muted-foreground block mb-1">Additional Intake Notes:</span>
+                    <p className="text-foreground whitespace-pre-wrap">{referral.notes}</p>
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -285,10 +308,28 @@ export default function IntakeDetail() {
                         <span>{referral.reporter.phone}</span>
                       </div>
                     )}
+                    {referral.reporter.email && (
+                      <div>
+                        <span className="text-muted-foreground block">Email:</span>
+                        <span>{referral.reporter.email}</span>
+                      </div>
+                    )}
+                    {referral.reporter.preferred_contact_method && (
+                      <div>
+                        <span className="text-muted-foreground block">Preferred Contact:</span>
+                        <span className="capitalize">{referral.reporter.preferred_contact_method.replace(/_/g, " ")}</span>
+                      </div>
+                    )}
                     {referral.reporter.relationship_to_family && (
                       <div>
                         <span className="text-muted-foreground block">Relationship:</span>
                         <span>{referral.reporter.relationship_to_family}</span>
+                      </div>
+                    )}
+                    {referral.reporter.reporter_notes && (
+                      <div>
+                        <span className="text-muted-foreground block">Reporter Notes:</span>
+                        <span className="whitespace-pre-wrap">{referral.reporter.reporter_notes}</span>
                       </div>
                     )}
                     <div className="pt-2 border-t flex items-center gap-2">
@@ -331,7 +372,7 @@ export default function IntakeDetail() {
                         variant="ghost"
                         size="sm"
                         className="h-7 text-primary"
-                        onClick={() => navigate(`/intake/${lk.target_referral_id}`)}
+                        onClick={() => navigate(`${basePath}/${lk.target_referral_id}`)}
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
                       </Button>
@@ -455,7 +496,7 @@ export default function IntakeDetail() {
                 {canEditDecision && (
                   <Button
                     size="sm"
-                    onClick={() => navigate(`/intake/${referral.id}/decision`)}
+                    onClick={() => navigate(`${basePath}/${referral.id}/decision`)}
                     className="h-8 gap-1 text-xs"
                   >
                     <Edit3 className="w-3.5 h-3.5" />
@@ -556,7 +597,7 @@ export default function IntakeDetail() {
                           variant="ghost"
                           size="sm"
                           className="h-7 text-xs text-primary"
-                          onClick={() => navigate(`/intake/${pr.referral_id}`)}
+                          onClick={() => navigate(`${basePath}/${pr.referral_id}`)}
                         >
                           View Referral
                         </Button>

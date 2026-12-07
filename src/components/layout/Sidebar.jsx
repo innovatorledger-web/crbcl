@@ -93,6 +93,12 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userM
   if (isExecutive) {
     items.push({ label: "Executive Dashboard", icon: TrendingUp, path: "/executive" });
   }
+  if (isItAdmin || isExecutive || isCEO || isDirector || isSupervisor || isFrontDesk || isNavigator || hasIntakeRead) {
+    items.push(
+      { label: "Intake Form", icon: Inbox, path: "/intake/new" },
+      { label: "Intake & Referrals", icon: FileText, path: "/intake" },
+    );
+  }
 
   items.push(
     { label: "Offline Workspace", icon: WifiOff, path: "/offline-workspace" },
@@ -195,8 +201,12 @@ export default function Sidebar() {
       {/* Navigation */}
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto scrollbar-thin">
         {getNavItems(userRoles, userEmail, userPermissions, userMeta).map((item) => {
-          const isActive = location.pathname === item.path || 
-            (item.path !== "/" && location.pathname.startsWith(item.path));
+          const isActive =
+            item.path === "/intake"
+              ? location.pathname === "/intake" ||
+                (location.pathname.startsWith("/intake/") && !location.pathname.startsWith("/intake/new"))
+              : location.pathname === item.path ||
+                (item.path !== "/" && location.pathname.startsWith(`${item.path}/`));
           return (
             <Link
               key={`${item.label}-${item.path}`}

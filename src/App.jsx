@@ -177,6 +177,11 @@ const AuthenticatedApp = () => {
         <Route element={<AdminProtectedRoute />}>
           <Route element={<AdminLayout />}>
             <Route path="/admin" element={<AdminDashboard />} />
+            <Route path="/admin/intake" element={<IntakeList />} />
+            <Route path="/admin/intake/new" element={<NewIntake />} />
+            <Route path="/admin/intake/approvals" element={<SupervisorApprovalQueue />} />
+            <Route path="/admin/intake/:id" element={<IntakeDetail />} />
+            <Route path="/admin/intake/:id/decision" element={<IntakeDecision />} />
             <Route path="/admin/integrations" element={<AdminIntegrations />} />
             <Route path="/admin/terminology" element={<AdminTerminology />} />
           </Route>

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import {
   Inbox, Plus, Search, AlertTriangle, CheckCircle, Clock, Users, ChevronRight, FileText, RefreshCw, ShieldAlert
 } from "lucide-react";
@@ -45,13 +45,28 @@ export default function IntakeList() {
   const [canCreateIntake] = useState(() => {
     try {
       const u = JSON.parse(localStorage.getItem("crbcl_current_user") || "{}");
+      const email = String(u?.email || "").toLowerCase().trim();
       const r = (Array.isArray(u?.roles) ? u.roles : (u?.role ? [u.role] : []))
         .map(x => String(typeof x === "string" ? x : (x?.key || x?.name || "")).toLowerCase().trim());
-      // Explicit rule: Only Front Desk and Navigator can log New Intakes.
-      // Supervisors, Directors, Executives, Caseworkers, Board, and IT Admin MUST have New Intake hidden.
-      const hasIntakeCreator = r.some(role => ["front_desk", "navigator"].includes(role));
-      const hasRestrictedRole = r.some(role => ["supervisor", "director_manager", "executive_director", "ceo", "board_member", "it_admin", "caseworker"].includes(role));
-      return hasIntakeCreator && !hasRestrictedRole;
+      const perms = new Set(
+        (Array.isArray(u?.permissions) ? u.permissions : [])
+          .map(p => String(p).toLowerCase().trim())
+      );
+      return (
+        Boolean(u?.is_system) ||
+        email === "admin@crbcl.ca" ||
+        perms.has("intake.create") ||
+        r.some(role => [
+          "front_desk",
+          "navigator",
+          "it_admin",
+          "admin",
+          "administrator",
+          "system administrator",
+          "ceo",
+          "executive_director",
+        ].includes(role))
+      );
     } catch {
       return false;
     }
@@ -72,6 +87,8 @@ export default function IntakeList() {
 
   const { toast } = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
+  const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
 
   const fetchReferrals = async () => {
     try {
@@ -173,7 +190,7 @@ export default function IntakeList() {
             <Button
               variant="outline"
               className="border-purple-300 text-purple-800 bg-purple-50 hover:bg-purple-100 flex items-center gap-2"
-              onClick={() => navigate("/intake/approvals")}
+              onClick={() => navigate(`${basePath}/approvals`)}
             >
               <Clock className="w-4 h-4 text-purple-600 animate-pulse" />
               <span>Supervisor Queue</span>
@@ -183,7 +200,7 @@ export default function IntakeList() {
 
           {canCreateIntake && (
             <Button
-              onClick={() => navigate("/intake/new")}
+              onClick={() => navigate(`${basePath}/new`)}
               className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-sm flex items-center gap-2"
             >
               <Plus className="w-4 h-4" />
@@ -348,7 +365,7 @@ export default function IntakeList() {
                   return (
                     <tr
                       key={ref.id}
-                      onClick={() => navigate(`/intake/${ref.id}`)}
+                      onClick={() => navigate(`${basePath}/${ref.id}`)}
                       className="hover:bg-muted/30 cursor-pointer transition-colors"
                     >
                       <td className="px-4 py-3.5 font-semibold text-primary font-mono whitespace-nowrap">
@@ -400,7 +417,7 @@ export default function IntakeList() {
                           variant="ghost"
                           size="sm"
                           className="h-8 text-primary hover:text-primary hover:bg-primary/10"
-                          onClick={() => navigate(`/intake/${ref.id}`)}
+                          onClick={() => navigate(`${basePath}/${ref.id}`)}
                         >
                           <span>Review</span>
                           <ChevronRight className="w-4 h-4 ml-1" />

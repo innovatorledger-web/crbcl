@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
   Clock,
   CheckCircle2,
@@ -43,6 +43,8 @@ import { useToast } from "@/components/ui/use-toast";
 
 export default function SupervisorApprovalQueue() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
   const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
 
@@ -408,7 +410,7 @@ export default function SupervisorApprovalQueue() {
                               variant="ghost"
                               size="sm"
                               className="h-7 text-xs text-muted-foreground hover:text-foreground"
-                              onClick={() => navigate(`/intake/${ref.id}/decision`)}
+                              onClick={() => navigate(`${basePath}/${ref.id}/decision`)}
                             >
                               <span>Review</span>
                               <ExternalLink className="w-3 h-3 ml-1" />

@@ -14,7 +14,9 @@ import {
   Users, 
   KeyRound, 
   Activity,
-  UserCheck
+  UserCheck,
+  Inbox,
+  FileText
 } from "lucide-react";
 import { api } from "@/api";
 import crbclEmblem from "@/assets/crbcl-emblem.png";
@@ -32,6 +34,8 @@ import {
 
 const ADMIN_NAV_ITEMS = [
   { label: "Admin & IT Portal", icon: Shield, path: "/admin" },
+  { label: "Intake Form", icon: Inbox, path: "/admin/intake/new" },
+  { label: "Intake & Referrals", icon: FileText, path: "/admin/intake" },
   { label: "Enterprise Integrations", icon: Cpu, path: "/admin/integrations" },
   { label: "Cultural Terminology", icon: BookOpen, path: "/admin/terminology" },
 ];
@@ -82,7 +86,11 @@ export default function AdminLayout() {
         </div>
 
         {ADMIN_NAV_ITEMS.map((item) => {
-          const isActive = location.pathname === item.path;
+          const isActive =
+            item.path === "/admin/intake"
+              ? location.pathname === "/admin/intake" ||
+                (location.pathname.startsWith("/admin/intake/") && !location.pathname.startsWith("/admin/intake/new"))
+              : location.pathname === item.path;
           return (
             <Link
               key={item.path}
