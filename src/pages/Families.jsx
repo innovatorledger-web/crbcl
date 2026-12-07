@@ -59,7 +59,7 @@ export default function Families() {
             <div
               key={f.id}
               onClick={() => navigate(`/families/${f.id}`)}
-              className="bg-card rounded-xl border border-border p-5 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between"
+              className="bg-card rounded-xl border border-border p-4 hover:shadow-md hover:border-primary/40 transition-all cursor-pointer flex flex-col justify-between min-w-0"
             >
               <div>
                 <div className="flex items-start justify-between mb-3">
@@ -75,17 +75,17 @@ export default function Families() {
                   {f.city && <p>📍 {f.city}, {f.province}</p>}
                 </div>
               </div>
-              <div className="mt-4 pt-3 border-t border-border flex items-center justify-between gap-2">
+              <div className="mt-4 pt-3 border-t border-border flex flex-wrap items-center justify-between gap-1.5">
                 <StatusBadge status={f.risk_level} />
-                <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                  <Button size="sm" variant="ghost" className="h-7 px-2 text-xs gap-1" asChild>
+                <div className="flex flex-wrap items-center gap-1.5 ml-auto" onClick={(e) => e.stopPropagation()}>
+                  <Button size="sm" variant="ghost" className="h-7 px-1.5 text-[11px] gap-1" asChild>
                     <Link to={`/families/${f.id}`}>
-                      <ExternalLink className="w-3 h-3" /> View Record
+                      <ExternalLink className="w-3 h-3 shrink-0" /> View Record
                     </Link>
                   </Button>
-                  <Button size="sm" variant="outline" className="h-7 px-2.5 text-xs gap-1" asChild>
+                  <Button size="sm" variant="outline" className="h-7 px-2 text-[11px] gap-1" asChild>
                     <Link to={`/families/${f.id}?tab=genogram`}>
-                      <GitFork className="w-3 h-3 text-primary" /> Open Genogram
+                      <GitFork className="w-3 h-3 text-primary shrink-0" /> Open Genogram
                     </Link>
                   </Button>
                 </div>
