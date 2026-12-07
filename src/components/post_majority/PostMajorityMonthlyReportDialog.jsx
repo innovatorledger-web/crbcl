@@ -20,10 +20,10 @@ export default function PostMajorityMonthlyReportDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-4xl max-h-[92vh] overflow-y-auto">
-        <DialogHeader>
+      <DialogContent className="w-[95vw] sm:max-w-4xl max-h-[92vh] overflow-y-auto overflow-x-hidden">
+        <DialogHeader className="pr-8">
           <DialogTitle className="flex items-center gap-2 text-lg font-bold">
-            <FileText className="w-5 h-5 text-primary" />
+            <FileText className="w-5 h-5 text-primary shrink-0" />
             Young Adulthood / Post-Majority Monthly Service Statistics
           </DialogTitle>
           <DialogDescription>
@@ -31,16 +31,18 @@ export default function PostMajorityMonthlyReportDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <PostMajorityMonthlyReportForm
-          reportId={reportId}
-          staffName={staffName}
-          staffPosition={staffPosition}
-          canReview={canReview}
-          onSaved={(saved) => {
-            if (onSaved) onSaved(saved);
-          }}
-          onClose={() => onOpenChange && onOpenChange(false)}
-        />
+        <div className="min-w-0 w-full">
+          <PostMajorityMonthlyReportForm
+            reportId={reportId}
+            staffName={staffName}
+            staffPosition={staffPosition}
+            canReview={canReview}
+            onSaved={(saved) => {
+              if (onSaved) onSaved(saved);
+            }}
+            onClose={() => onOpenChange && onOpenChange(false)}
+          />
+        </div>
       </DialogContent>
     </Dialog>
   );

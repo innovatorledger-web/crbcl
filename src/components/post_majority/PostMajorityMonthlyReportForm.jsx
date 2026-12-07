@@ -28,6 +28,8 @@ import {
   XCircle,
   PenTool,
   RotateCcw,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 
 const FormLockContext = React.createContext(false);
@@ -382,11 +384,11 @@ function MetricCountInput({ label, metric, onChange, disabled = false }) {
   };
 
   return (
-    <div className="space-y-1 p-2.5 rounded-lg border border-border/70 bg-background/60">
+    <div className="space-y-1 p-2.5 rounded-lg border border-border/70 bg-background/60 min-w-0">
       <Label className="text-xs font-medium text-foreground block">{label}</Label>
-      <div className="flex items-center gap-1.5">
+      <div className="flex items-center gap-1.5 min-w-0">
         {isSpecialStatus ? (
-          <div className="flex-1 h-8 px-2.5 rounded-md border border-border bg-muted/40 flex items-center text-xs font-medium text-muted-foreground">
+          <div className="flex-1 min-w-0 h-8 px-2.5 rounded-md border border-border bg-muted/40 flex items-center text-xs font-medium text-muted-foreground truncate">
             {m.status === "unknown" ? "Marked: Unknown" : "Marked: N/A"}
           </div>
         ) : (
@@ -398,11 +400,11 @@ function MetricCountInput({ label, metric, onChange, disabled = false }) {
             placeholder="Blank"
             value={displayInputValue}
             onChange={handleNumberInput}
-            className="h-8 text-xs flex-1"
+            className="h-8 text-xs flex-1 min-w-[60px]"
           />
         )}
         <Select value={m.status} onValueChange={handleStatusChange} disabled={locked}>
-          <SelectTrigger className="h-8 w-[124px] text-[11px] shrink-0">
+          <SelectTrigger className="h-8 w-[106px] text-[11px] shrink-0">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -855,6 +857,13 @@ export default function PostMajorityMonthlyReportForm({
     );
   }
 
+  const tabsScrollRef = useRef(null);
+  const scrollTabs = (delta) => {
+    if (tabsScrollRef.current) {
+      tabsScrollRef.current.scrollBy({ left: delta, behavior: "smooth" });
+    }
+  };
+
   const tabs = [
     { id: "caseload", label: `Period & Caseload (${countReportedInSections(["caseload"])})` },
     { id: "referrals_housing", label: `Referrals & Housing (${countReportedInSections(["new_referrals", "housing"])})` },
@@ -866,7 +875,7 @@ export default function PostMajorityMonthlyReportForm({
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full min-w-0 max-w-full overflow-x-hidden">
       {/* Status & Version Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 border border-border rounded-xl p-3">
         <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1086,32 +1095,53 @@ export default function PostMajorityMonthlyReportForm({
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex border-b border-border overflow-x-auto gap-1.5">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setActiveTab(tab.id)}
-            className={`pb-2.5 px-3 text-xs font-medium border-b-2 transition-colors whitespace-nowrap ${
-              activeTab === tab.id
-                ? "border-primary text-primary font-semibold"
-                : "border-transparent text-muted-foreground hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Navigation Tabs with Dedicated Horizontal Scroll Below */}
+      <div className="flex items-center gap-1 border-b border-border pb-1 w-full min-w-0">
+        <button
+          type="button"
+          onClick={() => scrollTabs(-200)}
+          aria-label="Scroll tabs left"
+          className="h-7 w-7 shrink-0 rounded-md border border-border bg-muted/40 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground mb-1"
+        >
+          <ChevronLeft className="w-4 h-4" />
+        </button>
+        <div
+          ref={tabsScrollRef}
+          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto pb-1.5"
+        >
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`pb-2 pt-1 px-3 text-xs font-medium border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                activeTab === tab.id
+                  ? "border-primary text-primary font-semibold"
+                  : "border-transparent text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+        <button
+          type="button"
+          onClick={() => scrollTabs(200)}
+          aria-label="Scroll tabs right"
+          className="h-7 w-7 shrink-0 rounded-md border border-border bg-muted/40 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground mb-1"
+        >
+          <ChevronRight className="w-4 h-4" />
+        </button>
       </div>
 
       <FormLockContext.Provider value={isLocked}>
-      <fieldset disabled={isLocked} className="space-y-4">
+      <fieldset disabled={isLocked} className="space-y-4 min-w-0 w-full max-w-full border-0 p-0 m-0">
       {/* TAB 1: Sections 1 & 2 */}
       {activeTab === "caseload" && (
         <div className="space-y-5">
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">1. Reporting Month & Staff Submission Details</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 bg-muted/30 rounded-xl border border-border">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 bg-muted/30 rounded-xl border border-border">
               <div>
                 <Label className="text-xs">Reporting Month *</Label>
                 <Select
@@ -1182,7 +1212,7 @@ export default function PostMajorityMonthlyReportForm({
 
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">2. Caseload Count & Active-Case Count</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Total Caseload Count" metric={form.caseload.total_caseload_count} onChange={(v) => updateField("caseload", "total_caseload_count", v)} />
               <MetricCountInput label="Active Cases Count" metric={form.caseload.active_cases_count} onChange={(v) => updateField("caseload", "active_cases_count", v)} />
               <MetricCountInput label="New Intakes This Month" metric={form.caseload.new_intakes_count} onChange={(v) => updateField("caseload", "new_intakes_count", v)} />
@@ -1198,7 +1228,7 @@ export default function PostMajorityMonthlyReportForm({
         <div className="space-y-5">
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">3. New Referrals & Referral-Source Categories</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Total New Referrals" metric={form.new_referrals.new_referrals_total} onChange={(v) => updateField("new_referrals", "new_referrals_total", v)} />
               <MetricCountInput label="Self-Referral" metric={form.new_referrals.self_referral} onChange={(v) => updateField("new_referrals", "self_referral", v)} />
               <MetricCountInput label="Internal CRBCL Transfer" metric={form.new_referrals.internal_crbcl_transfer} onChange={(v) => updateField("new_referrals", "internal_crbcl_transfer", v)} />
@@ -1222,7 +1252,7 @@ export default function PostMajorityMonthlyReportForm({
 
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">4. Housing Stability & Location Categories</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Independent Market Housing" metric={form.housing.independent_market_housing} onChange={(v) => updateField("housing", "independent_market_housing", v)} />
               <MetricCountInput label="Transitional / Supportive Housing" metric={form.housing.transitional_supportive_housing} onChange={(v) => updateField("housing", "transitional_supportive_housing", v)} />
               <MetricCountInput label="Family / Kinship Living" metric={form.housing.family_kinship_living} onChange={(v) => updateField("housing", "family_kinship_living", v)} />
@@ -1245,7 +1275,7 @@ export default function PostMajorityMonthlyReportForm({
         <div className="space-y-5">
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">5. Employment & Job-Support Activity</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Employed (Full-Time)" metric={form.employment.employed_full_time} onChange={(v) => updateField("employment", "employed_full_time", v)} />
               <MetricCountInput label="Employed (Part-Time / Casual)" metric={form.employment.employed_part_time_casual} onChange={(v) => updateField("employment", "employed_part_time_casual", v)} />
               <MetricCountInput label="Actively Seeking Employment" metric={form.employment.actively_seeking_employment} onChange={(v) => updateField("employment", "actively_seeking_employment", v)} />
@@ -1257,7 +1287,7 @@ export default function PostMajorityMonthlyReportForm({
 
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">6. Education & Training Activity</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="High School / Adult Basic Ed (GED)" metric={form.education.high_school_ged_enrolled} onChange={(v) => updateField("education", "high_school_ged_enrolled", v)} />
               <MetricCountInput label="Post-Secondary / University" metric={form.education.post_secondary_enrolled} onChange={(v) => updateField("education", "post_secondary_enrolled", v)} />
               <MetricCountInput label="Vocational / Trades Training" metric={form.education.vocational_trades_enrolled} onChange={(v) => updateField("education", "vocational_trades_enrolled", v)} />
@@ -1273,7 +1303,7 @@ export default function PostMajorityMonthlyReportForm({
         <div className="space-y-5">
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">7. Life-Skills Participation & Support Categories</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Total Life-Skills Sessions" metric={form.life_skills.life_skills_sessions_total} onChange={(v) => updateField("life_skills", "life_skills_sessions_total", v)} />
               <MetricCountInput label="Budgeting & Financial Literacy" metric={form.life_skills.budgeting_financial_literacy} onChange={(v) => updateField("life_skills", "budgeting_financial_literacy", v)} />
               <MetricCountInput label="ID & Vital Documents Assisted" metric={form.life_skills.id_vital_documents_assisted} onChange={(v) => updateField("life_skills", "id_vital_documents_assisted", v)} />
@@ -1286,7 +1316,7 @@ export default function PostMajorityMonthlyReportForm({
 
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">8. External Referral Counts & Outcome Categories</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Total External Referrals" metric={form.external_referrals.external_referrals_total} onChange={(v) => updateField("external_referrals", "external_referrals_total", v)} />
               <MetricCountInput label="Health & Medical Referrals" metric={form.external_referrals.health_medical_referrals} onChange={(v) => updateField("external_referrals", "health_medical_referrals", v)} />
               <MetricCountInput label="Mental Health & Addictions Referrals" metric={form.external_referrals.mental_health_addictions_referrals} onChange={(v) => updateField("external_referrals", "mental_health_addictions_referrals", v)} />
@@ -1307,7 +1337,7 @@ export default function PostMajorityMonthlyReportForm({
         <div className="space-y-5">
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">9. Food-Security Supports</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Food Hampers Provided" metric={form.food_security.food_hampers_provided} onChange={(v) => updateField("food_security", "food_hampers_provided", v)} />
               <MetricCountInput label="Grocery Vouchers / Gift Cards" metric={form.food_security.grocery_vouchers_cards} onChange={(v) => updateField("food_security", "grocery_vouchers_cards", v)} />
               <MetricCountInput label="Community Meal Programs" metric={form.food_security.community_meal_programs} onChange={(v) => updateField("food_security", "community_meal_programs", v)} />
@@ -1317,7 +1347,7 @@ export default function PostMajorityMonthlyReportForm({
 
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">10. Financial-Support Categories (Counts)</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Financial Grants Issued" metric={form.financial_support.financial_grants_issued_count} onChange={(v) => updateField("financial_support", "financial_grants_issued_count", v)} />
               <MetricCountInput label="Rent & Damage Deposit Supports" metric={form.financial_support.rent_damage_deposit_supports} onChange={(v) => updateField("financial_support", "rent_damage_deposit_supports", v)} />
               <MetricCountInput label="Utilities & Phone Supports" metric={form.financial_support.utilities_phone_supports} onChange={(v) => updateField("financial_support", "utilities_phone_supports", v)} />
@@ -1329,7 +1359,7 @@ export default function PostMajorityMonthlyReportForm({
 
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">11. Transportation Supports</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Bus / Transit Passes" metric={form.transportation.bus_transit_passes_provided} onChange={(v) => updateField("transportation", "bus_transit_passes_provided", v)} />
               <MetricCountInput label="Staff Direct Rides" metric={form.transportation.staff_direct_rides_provided} onChange={(v) => updateField("transportation", "staff_direct_rides_provided", v)} />
               <MetricCountInput label="Fuel / Mileage Vouchers" metric={form.transportation.fuel_mileage_vouchers} onChange={(v) => updateField("transportation", "fuel_mileage_vouchers", v)} />
@@ -1344,7 +1374,7 @@ export default function PostMajorityMonthlyReportForm({
         <div className="space-y-5">
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">12. Case-Management Activity Counts</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="In-Person Visits" metric={form.case_management.in_person_visits_count} onChange={(v) => updateField("case_management", "in_person_visits_count", v)} />
               <MetricCountInput label="Phone / Video Contacts" metric={form.case_management.phone_video_contacts_count} onChange={(v) => updateField("case_management", "phone_video_contacts_count", v)} />
               <MetricCountInput label="Text / Email Contacts" metric={form.case_management.text_email_contacts_count} onChange={(v) => updateField("case_management", "text_email_contacts_count", v)} />
@@ -1356,7 +1386,7 @@ export default function PostMajorityMonthlyReportForm({
 
           <div className="space-y-3">
             <h4 className="text-sm font-semibold text-foreground">13. Cultural Connection & Mentorship Activity</h4>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <MetricCountInput label="Cultural Events & Ceremonies" metric={form.cultural_mentorship.cultural_events_ceremonies_attended} onChange={(v) => updateField("cultural_mentorship", "cultural_events_ceremonies_attended", v)} />
               <MetricCountInput label="Elder Mentorship Connections" metric={form.cultural_mentorship.elder_mentorship_connections} onChange={(v) => updateField("cultural_mentorship", "elder_mentorship_connections", v)} />
               <MetricCountInput label="Land-Based Activities" metric={form.cultural_mentorship.land_based_activities_count} onChange={(v) => updateField("cultural_mentorship", "land_based_activities_count", v)} />
