@@ -4,6 +4,65 @@ import { useNavigate } from "react-router-dom";
 import { ChevronRight, Lock, Activity, Heart } from "lucide-react";
 import PageHeader from "@/components/shared/PageHeader";
 
+export const TEAM_CANONICAL_PATHS = {
+  1: "/executive-leadership",
+  2: "/child-family-services",
+  3: "/prevention-healing",
+  4: "/sacred-wolf-lodge",
+  5: "/home-fire",
+  6: "/family-support-liaison",
+  7: "/cultural-traditional-healing",
+  8: "/youth-children-programs",
+  9: "/clinical-wellness",
+  10: "/intake",
+  11: "/quality-assurance-practice",
+  12: "/legal-jurisdiction",
+  13: "/human-resources",
+  14: "/finance-administration",
+  15: "/it-innovation",
+  16: "/communications-community",
+  17: "/training-professional-development",
+  18: "/research-data-reporting",
+  19: "/navigation-team",
+  20: "/growing-up-well",
+  21: "/culture-team",
+  22: "/post-majority",
+  23: "/office-coordinator",
+  24: "/front-desk",
+};
+
+export const PATH_TO_TEAM_ID = {
+  "/executive-leadership": 1,
+  "/child-family-services": 2,
+  "/prevention-healing": 3,
+  "/sacred-wolf-lodge": 4,
+  "/home-fire": 5,
+  "/family-support-liaison": 6,
+  "/cultural-traditional-healing": 7,
+  "/youth-children-programs": 8,
+  "/clinical-wellness": 9,
+  "/intake": 10,
+  "/quality-assurance-practice": 11,
+  "/quality-assurance-practice-standards": 11,
+  "/legal-jurisdiction": 12,
+  "/human-resources": 13,
+  "/finance-administration": 14,
+  "/it-innovation": 15,
+  "/communications-community": 16,
+  "/communications-community-engagement": 16,
+  "/training-professional-development": 17,
+  "/training-professional-dev": 17,
+  "/research-data-reporting": 18,
+  "/navigation-team": 19,
+  "/growing-up-well": 20,
+  "/culture-team": 21,
+  "/post-majority": 22,
+  "/office-coordination-facilities": 23,
+  "/office-coordinator": 23,
+  "/front-desk": 24,
+  "/front-desk-first-impression": 24,
+};
+
 export const TEAMS = [
   { id: 1, name: "Executive Leadership", short: "Executive Leadership Team", color: "bg-red-900", responsibilities: "Strategic planning, governance, partnerships, funding, organizational leadership." },
   { id: 2, name: "Child & Family Services", short: "Child & Family Services Team", color: "bg-orange-700", responsibilities: "Case management, child safety, family plans, assessments, intervention, family reunification, kinship support." },
@@ -131,6 +190,8 @@ export default function Teams() {
                 if (allowed) {
                   if (team.directRoute) {
                     navigate(team.directRoute);
+                  } else if (TEAM_CANONICAL_PATHS[team.id]) {
+                    navigate(TEAM_CANONICAL_PATHS[team.id]);
                   } else {
                     navigate(`/teams/${team.id}`);
                   }

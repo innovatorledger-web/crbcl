@@ -277,8 +277,34 @@ const AuthenticatedApp = () => {
             <Route path="/ask-red-bear" element={<AskRedBear />} />
             <Route path="/teams" element={<Teams />} />
             <Route path="/teams/:id" element={<TeamDashboard />} />
+
+            {/* Canonical Named Team Dashboard Routes */}
+            <Route path="/executive-leadership" element={<TeamDashboard teamId={1} />} />
+            <Route path="/child-family-services" element={<TeamDashboard teamId={2} />} />
+            <Route path="/prevention-healing" element={<TeamDashboard teamId={3} />} />
+            <Route path="/sacred-wolf-lodge" element={<TeamDashboard teamId={4} />} />
+            <Route path="/home-fire" element={<TeamDashboard teamId={5} />} />
+            <Route path="/family-support-liaison" element={<TeamDashboard teamId={6} />} />
+            <Route path="/cultural-traditional-healing" element={<TeamDashboard teamId={7} />} />
+            <Route path="/youth-children-programs" element={<TeamDashboard teamId={8} />} />
+            <Route path="/clinical-wellness" element={<TeamDashboard teamId={9} />} />
+            <Route path="/quality-assurance-practice" element={<TeamDashboard teamId={11} />} />
+            <Route path="/quality-assurance-practice-standards" element={<TeamDashboard teamId={11} />} />
+            <Route path="/legal-jurisdiction" element={<TeamDashboard teamId={12} />} />
+            <Route path="/human-resources" element={<TeamDashboard teamId={13} />} />
+            <Route path="/finance-administration" element={<TeamDashboard teamId={14} />} />
+            <Route path="/it-innovation" element={<TeamDashboard teamId={15} />} />
+            <Route path="/communications-community" element={<TeamDashboard teamId={16} />} />
+            <Route path="/communications-community-engagement" element={<TeamDashboard teamId={16} />} />
+            <Route path="/training-professional-development" element={<TeamDashboard teamId={17} />} />
+            <Route path="/training-professional-dev" element={<TeamDashboard teamId={17} />} />
+            <Route path="/research-data-reporting" element={<TeamDashboard teamId={18} />} />
+            <Route path="/navigation-team" element={<TeamDashboard teamId={19} />} />
+            <Route path="/growing-up-well" element={<TeamDashboard teamId={20} />} />
+            <Route path="/culture-team" element={<TeamDashboard teamId={21} />} />
+            <Route path="/post-majority" element={<TeamDashboard teamId={22} />} />
             <Route path="/post-majority/monthly-reports" element={<PostMajorityMonthlyReports />} />
-            <Route path="/prevention-healing" element={<Navigate to="/teams/3" replace />} />
+            <Route path="/office-coordination-facilities" element={<Navigate to="/office-coordinator" replace />} />
             <Route path="/offline-workspace" element={<OfflineWorkspace />} />
             <Route path="/nursing" element={<NursingDashboard />} />
             <Route path="/therapy" element={<TherapyDashboard />} />

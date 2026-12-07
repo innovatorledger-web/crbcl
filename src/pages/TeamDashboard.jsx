@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { api } from "@/api";
-import { useParams, Link, Navigate } from "react-router-dom";
+import { useParams, Link, Navigate, useLocation } from "react-router-dom";
 import { ChevronLeft, FolderOpen, Users, Heart, AlertTriangle, Calendar, BookOpen, DollarSign, UserCog, Clock, TrendingUp, Lock } from "lucide-react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from "recharts";
 import PageHeader from "@/components/shared/PageHeader";
@@ -13,7 +13,7 @@ import { postMajorityReportsApi } from "@/api/postMajorityReports";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FileText } from "lucide-react";
-import { TEAMS } from "./Teams";
+import { TEAMS, TEAM_CANONICAL_PATHS, PATH_TO_TEAM_ID } from "./Teams";
 
 const CHART_COLORS = ["hsl(4,60%,38%)", "hsl(36,70%,52%)", "hsl(152,45%,35%)", "hsl(220,50%,45%)", "hsl(280,45%,45%)"];
 
@@ -45,9 +45,10 @@ const TEAM_FOCUS = {
   24: { front_desk: true, label: "Front Desk & Public Intake Reception" },
 };
 
-export default function TeamDashboard() {
+export default function TeamDashboard({ teamId: forcedTeamId }) {
   const { id } = useParams();
-  const teamId = parseInt(id);
+  const location = useLocation();
+  const teamId = forcedTeamId || PATH_TO_TEAM_ID[location.pathname] || parseInt(id, 10);
 
   const team = TEAMS.find(t => t.id === teamId);
   const focus = TEAM_FOCUS[teamId] || {};
@@ -80,12 +81,6 @@ export default function TeamDashboard() {
       setCanReviewMonthly(false);
     }
   }, [teamId]);
-
-  useEffect(() => {
-    if (teamId === 22 && hasAccess) {
-      loadMonthlyReports();
-    }
-  }, [teamId, hasAccess, loadMonthlyReports]);
 
   useEffect(() => {
     api.auth.me().then((u) => {
@@ -127,6 +122,12 @@ export default function TeamDashboard() {
   const hasAccess =
     isAdminOrExecutive ||
     access.some((a) => String(a).toLowerCase() === "all" || String(a) === String(teamId));
+
+  useEffect(() => {
+    if (teamId === 22 && currentUser && hasAccess) {
+      loadMonthlyReports();
+    }
+  }, [teamId, currentUser, hasAccess, loadMonthlyReports]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -180,6 +181,10 @@ export default function TeamDashboard() {
       isMounted = false;
     };
   }, [teamId, currentUser, hasAccess]);
+
+  if (id && !forcedTeamId && TEAM_CANONICAL_PATHS[parseInt(id, 10)]) {
+    return <Navigate to={TEAM_CANONICAL_PATHS[parseInt(id, 10)]} replace />;
+  }
 
   if (teamId === 23) {
     return <Navigate to="/office-coordinator" replace />;

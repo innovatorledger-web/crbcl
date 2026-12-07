@@ -192,7 +192,7 @@ export default function PostMajorityMonthlyReports() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild className="gap-1.5">
-              <Link to="/teams/22">
+              <Link to="/post-majority">
                 <ChevronLeft className="w-4 h-4" /> Post-Majority Team
               </Link>
             </Button>
