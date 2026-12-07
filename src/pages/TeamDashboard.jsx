@@ -17,6 +17,16 @@ import { TEAMS, TEAM_CANONICAL_PATHS, PATH_TO_TEAM_ID } from "./Teams";
 
 const CHART_COLORS = ["hsl(4,60%,38%)", "hsl(36,70%,52%)", "hsl(152,45%,35%)", "hsl(220,50%,45%)", "hsl(280,45%,45%)"];
 
+const STAT_GRID_COLS = {
+  1: "grid-cols-2 md:grid-cols-4",
+  2: "grid-cols-2 md:grid-cols-4",
+  3: "grid-cols-2 md:grid-cols-4",
+  4: "grid-cols-2 md:grid-cols-4",
+  5: "grid-cols-2 sm:grid-cols-3 md:grid-cols-5",
+  6: "grid-cols-2 sm:grid-cols-3 lg:grid-cols-6",
+  7: "grid-cols-2 sm:grid-cols-4 lg:grid-cols-7",
+};
+
 // Map each team to the data slices it cares about
 const TEAM_FOCUS = {
   1:  { cases: true, clients: true, funding: true, employees: true, label: "Organization-wide overview" },
@@ -358,19 +368,29 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
       )}
 
       {/* Stat Cards */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-        {focus.cases       && <StatCard title="Active Cases"      value={activeCases}    icon={FolderOpen}    color="primary"      />}
-        {focus.cases       && <StatCard title="High Priority"     value={urgentCases}    icon={AlertTriangle} color={urgentCases > 0 ? "destructive" : "success"} />}
-        {focus.clients     && <StatCard title="Active Clients"    value={activeClients}  icon={Users}         color="blue"         />}
-        {focus.families    && <StatCard title="Active Families"   value={activeFamilies} icon={Heart}         color="accent"       />}
-        {focus.programs    && <StatCard title="Active Programs"   value={activePrograms} icon={BookOpen}      color="success"      />}
-        {focus.programs    && <StatCard title="Total Enrolled"    value={enrolledTotal}  icon={Users}         color="blue"         />}
-        {focus.funding     && <StatCard title="Active Funding"    value={`$${(totalFunding/1000).toFixed(0)}K`} icon={DollarSign} color="success" />}
-        {focus.donations   && <StatCard title="Donations"         value={`$${(totalDonations/1000).toFixed(0)}K`} icon={DollarSign} color="purple" />}
-        {focus.employees   && <StatCard title="Active Staff"      value={activeEmployees} icon={UserCog}      color="primary"      />}
-        {focus.incidents   && <StatCard title="Open Incidents"    value={openIncidents}  icon={AlertTriangle} color={openIncidents > 0 ? "warning" : "success"} />}
-        {focus.appointments && <StatCard title="Scheduled Appts"  value={scheduledAppts} icon={Calendar}      color="blue"         />}
-      </div>
+      {(() => {
+        const statCards = [
+          focus.cases && { title: "Active Cases", value: activeCases, icon: FolderOpen, color: "primary" },
+          focus.cases && { title: "High Priority", value: urgentCases, icon: AlertTriangle, color: urgentCases > 0 ? "destructive" : "success" },
+          focus.clients && { title: "Active Clients", value: activeClients, icon: Users, color: "blue" },
+          focus.families && { title: "Active Families", value: activeFamilies, icon: Heart, color: "accent" },
+          focus.programs && { title: "Active Programs", value: activePrograms, icon: BookOpen, color: "success" },
+          focus.programs && { title: "Total Enrolled", value: enrolledTotal, icon: Users, color: "blue" },
+          focus.funding && { title: "Active Funding", value: `$${(totalFunding/1000).toFixed(0)}K`, icon: DollarSign, color: "success" },
+          focus.donations && { title: "Donations", value: `$${(totalDonations/1000).toFixed(0)}K`, icon: DollarSign, color: "purple" },
+          focus.employees && { title: "Active Staff", value: activeEmployees, icon: UserCog, color: "primary" },
+          focus.incidents && { title: "Open Incidents", value: openIncidents, icon: AlertTriangle, color: openIncidents > 0 ? "warning" : "success" },
+          focus.appointments && { title: "Scheduled Appts", value: scheduledAppts, icon: Calendar, color: "blue" },
+        ].filter(Boolean);
+        const statGridClass = STAT_GRID_COLS[statCards.length] || "grid-cols-2 md:grid-cols-4";
+        return (
+          <div className={`grid ${statGridClass} gap-3`}>
+            {statCards.map((card) => (
+              <StatCard key={card.title} {...card} compact />
+            ))}
+          </div>
+        );
+      })()}
 
       {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
