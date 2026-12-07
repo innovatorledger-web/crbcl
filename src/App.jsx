@@ -106,6 +106,7 @@ const OfflineWorkspace = lazy(() => import('@/pages/OfflineWorkspace'));
 const NursingDashboard = lazy(() => import('@/pages/NursingDashboard'));
 const TherapyDashboard = lazy(() => import('@/pages/TherapyDashboard'));
 const GenogramStudio = lazy(() => import('@/pages/GenogramStudio'));
+const PostMajorityMonthlyReports = lazy(() => import('@/pages/PostMajorityMonthlyReports'));
 
 
 
@@ -276,6 +277,7 @@ const AuthenticatedApp = () => {
             <Route path="/ask-red-bear" element={<AskRedBear />} />
             <Route path="/teams" element={<Teams />} />
             <Route path="/teams/:id" element={<TeamDashboard />} />
+            <Route path="/post-majority/monthly-reports" element={<PostMajorityMonthlyReports />} />
             <Route path="/prevention-healing" element={<Navigate to="/teams/3" replace />} />
             <Route path="/offline-workspace" element={<OfflineWorkspace />} />
             <Route path="/nursing" element={<NursingDashboard />} />

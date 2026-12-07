@@ -42,7 +42,10 @@ class ReportingQARepository:
 
         stmt = (
             select(SavedReport)
-            .where(SavedReport.deleted_at.is_(None))
+            .where(
+                SavedReport.deleted_at.is_(None),
+                SavedReport.dataset_key != "post_majority_monthly_report",
+            )
             .where(or_(*visibility_conditions))
             .options(selectinload(SavedReport.owner), selectinload(SavedReport.team))
             .order_by(SavedReport.created_at.desc())

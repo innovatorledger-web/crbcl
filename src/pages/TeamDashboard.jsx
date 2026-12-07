@@ -8,7 +8,10 @@ import StatusBadge from "@/components/shared/StatusBadge";
 import StatCard from "@/components/shared/StatCard";
 import PreventionHealingWorkspace from "@/components/prevention_healing/PreventionHealingWorkspace";
 import PostMajorityMonthlyReportDialog from "@/components/post_majority/PostMajorityMonthlyReportDialog";
+import { MONTH_OPTIONS } from "@/components/post_majority/PostMajorityMonthlyReportForm";
+import { postMajorityReportsApi } from "@/api/postMajorityReports";
 import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
 import { FileText } from "lucide-react";
 import { TEAMS } from "./Teams";
 
@@ -62,6 +65,24 @@ export default function TeamDashboard() {
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState(getStoredUser);
   const [showReportDialog, setShowReportDialog] = useState(false);
+  const [selectedMonthlyReportId, setSelectedMonthlyReportId] = useState(null);
+  const [monthlyReports, setMonthlyReports] = useState([]);
+
+  const loadMonthlyReports = React.useCallback(async () => {
+    if (teamId !== 22) return;
+    try {
+      const res = await postMajorityReportsApi.list();
+      setMonthlyReports(Array.isArray(res?.items) ? res.items : []);
+    } catch {
+      setMonthlyReports([]);
+    }
+  }, [teamId]);
+
+  useEffect(() => {
+    if (teamId === 22 && hasAccess) {
+      loadMonthlyReports();
+    }
+  }, [teamId, hasAccess, loadMonthlyReports]);
 
   useEffect(() => {
     api.auth.me().then((u) => {
@@ -245,13 +266,26 @@ export default function TeamDashboard() {
       <div className={`${team.color} rounded-xl p-4 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3`}>
         <p className="text-sm font-medium opacity-90">{team.responsibilities}</p>
         {teamId === 22 && (
-          <Button
-            size="sm"
-            onClick={() => setShowReportDialog(true)}
-            className="bg-white text-indigo-950 hover:bg-white/90 font-semibold shadow-sm shrink-0"
-          >
-            <FileText className="w-4 h-4 mr-1.5" /> Complete Monthly Statistics
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              size="sm"
+              variant="secondary"
+              asChild
+              className="bg-white/15 text-white hover:bg-white/25 border border-white/25 font-medium"
+            >
+              <Link to="/post-majority/monthly-reports">Monthly Reports Register</Link>
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setSelectedMonthlyReportId(null);
+                setShowReportDialog(true);
+              }}
+              className="bg-white text-indigo-950 hover:bg-white/90 font-semibold shadow-sm"
+            >
+              <FileText className="w-4 h-4 mr-1.5" /> Complete Monthly Statistics
+            </Button>
+          </div>
         )}
       </div>
 
@@ -259,8 +293,59 @@ export default function TeamDashboard() {
         <PostMajorityMonthlyReportDialog
           open={showReportDialog}
           onOpenChange={setShowReportDialog}
+          reportId={selectedMonthlyReportId}
           staffName={currentUser?.full_name || ""}
+          staffPosition={Array.isArray(currentUser?.roles) ? String(currentUser.roles[0] || "") : String(currentUser?.role || "")}
+          onSaved={() => loadMonthlyReports()}
         />
+      )}
+
+      {teamId === 22 && (
+        <div className="bg-card rounded-xl border border-border p-4 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <FileText className="w-4 h-4 text-primary" /> Young Adulthood Monthly Statistics Submissions
+              </h3>
+              <p className="text-xs text-muted-foreground">
+                Saved drafts and submitted monthly aggregate service reports for Team 22.
+              </p>
+            </div>
+            <Link to="/post-majority/monthly-reports" className="text-xs text-primary font-medium hover:underline">
+              Open Full Register →
+            </Link>
+          </div>
+          {monthlyReports.length === 0 ? (
+            <p className="text-xs text-muted-foreground py-2">
+              No monthly statistical reports saved yet. Click <strong>Complete Monthly Statistics</strong> to start a draft.
+            </p>
+          ) : (
+            <div className="divide-y divide-border border border-border rounded-lg overflow-hidden">
+              {monthlyReports.slice(0, 5).map((rep) => {
+                const mLabel = MONTH_OPTIONS.find((m) => m.value === rep.reporting_month)?.label || rep.reporting_month;
+                return (
+                  <div
+                    key={rep.id}
+                    onClick={() => {
+                      setSelectedMonthlyReportId(rep.id);
+                      setShowReportDialog(true);
+                    }}
+                    className="px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs hover:bg-muted/40 cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-foreground">{mLabel} {rep.reporting_year}</span>
+                      <Badge variant={rep.status === "SUBMITTED" ? "default" : rep.status === "NEEDS_REVISION" ? "destructive" : "secondary"} className="text-[10px]">
+                        {rep.status}
+                      </Badge>
+                      <span className="text-muted-foreground">v{rep.version} • {rep.staff_name || "Staff"}</span>
+                    </div>
+                    <span className="text-primary font-medium">Open Form →</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       )}
 
       {/* Stat Cards */}

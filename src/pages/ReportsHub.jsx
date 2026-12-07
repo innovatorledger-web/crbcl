@@ -9,6 +9,7 @@ import {
   Building,
   DollarSign,
   Briefcase,
+  FileText,
 } from 'lucide-react';
 
 export default function ReportsHub() {
@@ -92,7 +93,14 @@ export default function ReportsHub() {
             Execute canned organization reports or launch the metadata ad-hoc query builder.
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            onClick={() => navigate('/post-majority/monthly-reports')}
+            className="flex items-center gap-2 px-4 py-2 bg-secondary text-secondary-foreground rounded-lg text-sm font-medium hover:bg-secondary/80 transition-colors"
+          >
+            <FileText className="w-4 h-4 text-primary" />
+            Post-Majority Monthly Form
+          </button>
           <button
             onClick={() => navigate('/reports/builder')}
             className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"
