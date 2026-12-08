@@ -18,8 +18,6 @@ import {
   RefreshCw,
   Send,
   Briefcase,
-  Crown,
-  Shield,
 } from "lucide-react";
 import { api } from "@/api";
 import TeamAccessPicker from "@/components/admin/TeamAccessPicker";
@@ -492,99 +490,53 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
               </div>
 
               {isCeoOfficePosition ? (
-                <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 space-y-3">
-                  <div className="flex items-start gap-2.5">
-                    {isAssociateCEO ? (
-                      <Crown className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Shield className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                    )}
-                    <div className="space-y-1">
-                      <p className="text-xs font-bold text-foreground">
-                        {isAssociateCEO
-                          ? "Directly Connected to CEO — Full CEO Authority"
-                          : "Directly Attached to CEO Office — Custom CEO Dashboard Access"}
-                      </p>
-                      <p className="text-[11px] text-muted-foreground leading-relaxed">
-                        {isAssociateCEO
-                          ? "This Associate CEO sees everything the CEO sees and can make decisions and approvals without waiting for the CEO. Account appears immediately in CEO Dashboard → Associate & CEO Assistant, where the CEO or Admin can edit role, adjust access, or delete it."
-                          : "Executive Assistants work directly with the CEO. Select the exact CEO Dashboard sections and actions this assistant can access below. Account appears immediately in CEO Dashboard → Associate & CEO Assistant, where the CEO or Admin can edit role, limit/increase access, or delete it."}
-                      </p>
-                    </div>
-                  </div>
+                <div className="space-y-2.5 rounded-lg border bg-muted/20 p-3">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <span className="text-xs font-semibold">
+                      {isAssociateCEO ? "Full CEO Authority" : "Full CEO Dashboard Access"}
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={ceoFullAccess}
+                      onChange={(e) => setCeoFullAccess(e.target.checked)}
+                      className="h-4 w-4"
+                    />
+                  </label>
 
-                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-background border p-2 text-[11px]">
-                    <div>
-                      <span className="text-muted-foreground block">Department</span>
-                      <span className="font-semibold">{isAssociateCEO ? "Executive" : "Executive Admin"}</span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block">Assigned Role</span>
-                      <span className="font-semibold">{position}</span>
-                    </div>
-                    <div>
-                      <span className="text-muted-foreground block">Landing Portal</span>
-                      <span className="font-semibold text-primary">/ceo</span>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 rounded-lg border bg-background p-3">
-                    <label className="flex items-start justify-between gap-3 cursor-pointer">
-                      <div>
-                        <p className="text-xs font-semibold">
-                          {isAssociateCEO
-                            ? "Full CEO Authority (Recommended — Full CEO Visibility & Approvals)"
-                            : "Full CEO Dashboard Access"}
+                  {!ceoFullAccess && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t">
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold uppercase text-muted-foreground">
+                          Visible CEO Sections
                         </p>
-                        <p className="text-[11px] text-muted-foreground">
-                          {isAssociateCEO
-                            ? "Grants full access to all CEO Dashboard tabs, executive approvals, initiatives, and board actions."
-                            : "Enable to grant access to all CEO Dashboard tabs and controls, or keep unchecked to choose specific items."}
+                        {CEO_SECTION_OPTIONS.map((sec) => (
+                          <label key={sec.key} className="flex items-center gap-2 text-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={ceoSections.includes(sec.key)}
+                              onChange={() => setCeoSections(toggleCeoItem(ceoSections, sec.key))}
+                            />
+                            <span>{sec.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold uppercase text-muted-foreground">
+                          Allowed CEO Controls
                         </p>
+                        {CEO_ACTION_OPTIONS.map((act) => (
+                          <label key={act.key} className="flex items-center gap-2 text-xs cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={ceoActions.includes(act.key)}
+                              onChange={() => setCeoActions(toggleCeoItem(ceoActions, act.key))}
+                            />
+                            <span>{act.label}</span>
+                          </label>
+                        ))}
                       </div>
-                      <input
-                        type="checkbox"
-                        checked={ceoFullAccess}
-                        onChange={(e) => setCeoFullAccess(e.target.checked)}
-                        className="h-4 w-4 mt-0.5"
-                      />
-                    </label>
-
-                    {!ceoFullAccess && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t">
-                        <div className="space-y-1.5">
-                          <p className="text-[11px] font-semibold uppercase text-muted-foreground">
-                            Visible CEO Sections
-                          </p>
-                          {CEO_SECTION_OPTIONS.map((sec) => (
-                            <label key={sec.key} className="flex items-center gap-2 text-xs cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={ceoSections.includes(sec.key)}
-                                onChange={() => setCeoSections(toggleCeoItem(ceoSections, sec.key))}
-                              />
-                              <span>{sec.label}</span>
-                            </label>
-                          ))}
-                        </div>
-                        <div className="space-y-1.5">
-                          <p className="text-[11px] font-semibold uppercase text-muted-foreground">
-                            Allowed CEO Controls
-                          </p>
-                          {CEO_ACTION_OPTIONS.map((act) => (
-                            <label key={act.key} className="flex items-center gap-2 text-xs cursor-pointer">
-                              <input
-                                type="checkbox"
-                                checked={ceoActions.includes(act.key)}
-                                onChange={() => setCeoActions(toggleCeoItem(ceoActions, act.key))}
-                              />
-                              <span>{act.label}</span>
-                            </label>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <>
