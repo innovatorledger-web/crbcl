@@ -260,6 +260,7 @@ def _redact_dashboard_for_scope(
             total_departures=_unavailable_metric(),
             staff_by_department={},
             certification_warnings=_unavailable_metric(),
+            staff_roster=[],
         )
     if "service" not in allowed:
         updates["service_delivery"] = ServiceDeliveryResponse(

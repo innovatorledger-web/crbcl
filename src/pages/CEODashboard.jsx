@@ -32,6 +32,7 @@ import {
   Plus,
   Scale,
   RefreshCw,
+  Search,
 } from "lucide-react";
 import { DEPARTMENTS } from "@/constants/departments";
 import ExecutiveOfficePanel from "@/components/ceo/ExecutiveOfficePanel";
@@ -51,6 +52,8 @@ export default function CEODashboard() {
   const [decisionModalOpen, setDecisionModalOpen] = useState(false);
   const [deptUpdateModalOpen, setDeptUpdateModalOpen] = useState(false);
   const [selectedBoardAction, setSelectedBoardAction] = useState(null);
+  const [staffSearch, setStaffSearch] = useState("");
+  const [fallbackUsers, setFallbackUsers] = useState([]);
 
   // Form states
   const [initForm, setInitForm] = useState({
@@ -95,6 +98,24 @@ export default function CEODashboard() {
     try {
       const res = await api.ceoDashboard.getDashboard({ reporting_period: period });
       setData(res);
+
+      const hasWorkforceSection =
+        res?.ceo_access?.full_access ||
+        (Array.isArray(res?.ceo_access?.sections) && res.ceo_access.sections.includes("workforce"));
+
+      if (hasWorkforceSection && res?.workforce?.staff_roster === undefined) {
+        api
+          .get("/api/v1/users", { params: { limit: 200 } })
+          .then((uRes) => {
+            const list = Array.isArray(uRes?.items) ? uRes.items : (Array.isArray(uRes) ? uRes : []);
+            setFallbackUsers(list.filter((u) => u && u.is_active && u.is_verified));
+          })
+          .catch(() => {
+            setFallbackUsers([]);
+          });
+      } else {
+        setFallbackUsers([]);
+      }
     } catch (err) {
       console.error("Failed to load CEO dashboard:", err);
       let msg = "Failed to load executive dashboard.";
@@ -294,6 +315,67 @@ export default function CEODashboard() {
       ? deptUpdates
       : deptUpdates.filter((u) => u.department === selectedDeptFilter);
 
+  // Effective Workforce metrics & roster (live backend staff_roster or active users fallback)
+  const hasRosterFromApi = Array.isArray(workforce.staff_roster);
+  const useFallbackStaff =
+    !hasRosterFromApi &&
+    fallbackUsers.length > 0 &&
+    (workforce.total_active_staff?.value || 0) === 0;
+
+  const effectiveStaffRoster = hasRosterFromApi
+    ? workforce.staff_roster
+    : useFallbackStaff
+      ? fallbackUsers
+          .map((u) => ({
+            id: u.id,
+            full_name: (u.full_name || u.display_name || u.email || "").trim(),
+            email: u.email || "",
+            position: u.position || "",
+            department: (u.department || "").trim() || "Unassigned",
+            status: "ACTIVE",
+            source: "user",
+            hire_date: u.created_at ? String(u.created_at).slice(0, 10) : null,
+          }))
+          .sort((a, b) => a.department.localeCompare(b.department) || a.full_name.localeCompare(b.full_name))
+      : [];
+
+  const effectiveStaffByDept = useFallbackStaff
+    ? effectiveStaffRoster.reduce((acc, member) => {
+        acc[member.department] = (acc[member.department] || 0) + 1;
+        return acc;
+      }, {})
+    : workforce.staff_by_department || {};
+
+  const sortedStaffByDeptEntries = Object.entries(effectiveStaffByDept).sort(
+    ([deptA, countA], [deptB, countB]) => countB - countA || deptA.localeCompare(deptB)
+  );
+
+  const effectiveTotalActiveStaffMetric = useFallbackStaff
+    ? { value: effectiveStaffRoster.length, is_available: true }
+    : workforce.total_active_staff;
+
+  const effectiveRecentHiresMetric = useFallbackStaff
+    ? {
+        value: effectiveStaffRoster.filter((m) => m.hire_date && m.hire_date.startsWith(reportingPeriod)).length,
+        is_available: true,
+      }
+    : workforce.recent_hires;
+
+  const filteredStaffRoster = effectiveStaffRoster.filter((member) => {
+    const matchesDept =
+      selectedDeptFilter === "ALL" ||
+      (member.department || "").toLowerCase() === selectedDeptFilter.toLowerCase();
+    const q = staffSearch.trim().toLowerCase();
+    if (!q) return matchesDept;
+    return (
+      matchesDept &&
+      ((member.full_name || "").toLowerCase().includes(q) ||
+        (member.email || "").toLowerCase().includes(q) ||
+        (member.position || "").toLowerCase().includes(q) ||
+        (member.department || "").toLowerCase().includes(q))
+    );
+  });
+
   function renderMetricValue(metric, unit = "") {
     if (!metric) return "—";
     if (!metric.is_available) {
@@ -434,7 +516,9 @@ export default function CEODashboard() {
             </CardDescription>
           </CardHeader>
           <CardContent className="p-3 pt-0">
-            <div className="text-xl font-bold">{renderMetricValue(exec.total_active_employees)}</div>
+            <div className="text-xl font-bold">
+              {renderMetricValue(useFallbackStaff ? effectiveTotalActiveStaffMetric : exec.total_active_employees)}
+            </div>
             <p className="text-[11px] text-muted-foreground mt-0.5">Across configured depts</p>
           </CardContent>
         </Card>
@@ -1035,7 +1119,7 @@ export default function CEODashboard() {
               <CardContent className="p-4 pt-1 space-y-2">
                 <div className="flex justify-between text-xs py-1.5 border-b">
                   <span className="text-muted-foreground">Total Active Staff</span>
-                  <span className="font-semibold">{renderMetricValue(workforce.total_active_staff)}</span>
+                  <span className="font-semibold">{renderMetricValue(effectiveTotalActiveStaffMetric)}</span>
                 </div>
                 <div className="flex justify-between text-xs py-1.5 border-b">
                   <span className="text-muted-foreground">Permanent Staff</span>
@@ -1051,7 +1135,7 @@ export default function CEODashboard() {
                 </div>
                 <div className="flex justify-between text-xs py-1.5 border-b">
                   <span className="text-muted-foreground">Recent Hires in Period</span>
-                  <span className="font-semibold text-emerald-600">{renderMetricValue(workforce.recent_hires)}</span>
+                  <span className="font-semibold text-emerald-600">{renderMetricValue(effectiveRecentHiresMetric)}</span>
                 </div>
                 <div className="flex justify-between text-xs py-1.5 border-b">
                   <span className="text-muted-foreground">Recent Resignations</span>
@@ -1074,12 +1158,12 @@ export default function CEODashboard() {
                 <CardDescription className="text-xs">Live personnel distribution</CardDescription>
               </CardHeader>
               <CardContent className="p-4 pt-1 space-y-2 max-h-[350px] overflow-y-auto">
-                {Object.entries(workforce.staff_by_department || {}).length === 0 ? (
+                {sortedStaffByDeptEntries.length === 0 ? (
                   <p className="text-xs text-muted-foreground py-4 text-center">
                     No active employees registered yet.
                   </p>
                 ) : (
-                  Object.entries(workforce.staff_by_department).map(([dept, count]) => (
+                  sortedStaffByDeptEntries.map(([dept, count]) => (
                     <div key={dept} className="flex justify-between text-xs py-1 border-b">
                       <span>{dept}</span>
                       <span className="font-semibold">{count}</span>
@@ -1089,6 +1173,75 @@ export default function CEODashboard() {
               </CardContent>
             </Card>
           </div>
+
+          <Card>
+            <CardHeader className="p-4 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                  <span>Active Staff Directory</span>
+                  <Badge variant="secondary" className="text-[11px]">
+                    {filteredStaffRoster.length}
+                  </Badge>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Live active CRBCL staff accounts and HR personnel records
+                </CardDescription>
+              </div>
+              <div className="relative w-full sm:w-72">
+                <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <Input
+                  value={staffSearch}
+                  onChange={(e) => setStaffSearch(e.target.value)}
+                  placeholder="Search by name, email, position, or department..."
+                  className="h-8 pl-8 text-xs"
+                />
+              </div>
+            </CardHeader>
+            <CardContent className="p-0">
+              {filteredStaffRoster.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-8 text-center">
+                  No matching active staff members found.
+                </p>
+              ) : (
+                <div className="overflow-x-auto max-h-[420px]">
+                  <table className="w-full text-xs text-left">
+                    <thead className="bg-muted/50 text-muted-foreground border-y sticky top-0">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">Name</th>
+                        <th className="px-4 py-2.5 font-medium">Position</th>
+                        <th className="px-4 py-2.5 font-medium">Department</th>
+                        <th className="px-4 py-2.5 font-medium">Email</th>
+                        <th className="px-4 py-2.5 font-medium">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {filteredStaffRoster.map((member) => (
+                        <tr key={member.id} className="hover:bg-muted/20">
+                          <td className="px-4 py-2.5 font-medium text-foreground whitespace-nowrap">
+                            {member.full_name}
+                          </td>
+                          <td className="px-4 py-2.5 text-muted-foreground">
+                            {member.position || "—"}
+                          </td>
+                          <td className="px-4 py-2.5 text-muted-foreground">
+                            {member.department || "Unassigned"}
+                          </td>
+                          <td className="px-4 py-2.5 text-muted-foreground">
+                            {member.email}
+                          </td>
+                          <td className="px-4 py-2.5">
+                            <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200 text-[10px]">
+                              Active
+                            </Badge>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
 
         {/* ── Tab 7: Finance & Funding ──────────────────────────────────────── */}

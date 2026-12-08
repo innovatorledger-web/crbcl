@@ -219,6 +219,17 @@ class DepartmentHealthSummary(BaseModel):
     operational_metric_value: str | None = None
 
 
+class StaffMemberSummary(BaseModel):
+    id: str
+    full_name: str
+    email: str
+    position: str | None = None
+    department: str
+    status: str = "ACTIVE"
+    source: str = "employee"  # "employee" | "user"
+    hire_date: date | None = None
+
+
 class WorkforceMetricsResponse(BaseModel):
     total_active_staff: MeasurableMetric[int]
     permanent_staff: MeasurableMetric[int]
@@ -230,6 +241,7 @@ class WorkforceMetricsResponse(BaseModel):
     total_departures: MeasurableMetric[int]
     staff_by_department: dict[str, int]
     certification_warnings: MeasurableMetric[int]
+    staff_roster: list[StaffMemberSummary] = []
 
 
 class ServiceDeliveryResponse(BaseModel):

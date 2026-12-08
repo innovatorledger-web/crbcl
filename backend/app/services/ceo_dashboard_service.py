@@ -25,6 +25,7 @@ from app.models.placement_home import PlacementHome, PlacementHomeLicense
 from app.models.reporting_qa import QAAudit
 from app.models.resource_recruitment import ResourceRecruitment
 from app.models.sprint_b_models import FundingGrant, Incident, Program
+from app.models.user import User
 from app.schemas.ceo_dashboard import (
     BoardActionCreate,
     BoardActionDecisionRequest,
@@ -47,6 +48,7 @@ from app.schemas.ceo_dashboard import (
     FinanceFundingResponse,
     MeasurableMetric,
     ServiceDeliveryResponse,
+    StaffMemberSummary,
     WorkforceMetricsResponse,
 )
 
@@ -79,6 +81,49 @@ CANONICAL_DEPARTMENTS = [
     {"code": "Governance & Executive Leadership", "name": "Governance & Leadership", "metric_label": "Board Actions"},
 ]
 
+_CANONICAL_CODES = {d["code"] for d in CANONICAL_DEPARTMENTS}
+
+_DEPT_TO_CANONICAL_MAP = {
+    "information technology": "IT & Systems",
+    "it & systems": "IT & Systems",
+    "executive": "Governance & Executive Leadership",
+    "executive administration": "Governance & Executive Leadership",
+    "governance & executive leadership": "Governance & Executive Leadership",
+    "finance": "Finance & Administration",
+    "finance & administration": "Finance & Administration",
+    "administration": "Finance & Administration",
+    "operations": "Operations & Facilities",
+    "operations & facilities": "Operations & Facilities",
+    "resources": "Resource Team",
+    "resource team": "Resource Team",
+    "policy": "Policy & Data",
+    "data": "Policy & Data",
+    "policy & data": "Policy & Data",
+    "growing up well - young adulthood": "Post-Majority (Young Adults)",
+    "post-majority (young adults)": "Post-Majority (Young Adults)",
+    "growing up well - intervention & healing": "Growing Up Well (Protection Services)",
+    "growing up well (protection services)": "Growing Up Well (Protection Services)",
+    "case management": "Growing Up Well (Protection Services)",
+}
+
+
+def _normalize_dept_to_canonical(dept: str | None) -> str | None:
+    if not dept:
+        return None
+    cleaned = dept.strip()
+    if cleaned in _CANONICAL_CODES:
+        return cleaned
+    lower = cleaned.lower()
+    if lower in _DEPT_TO_CANONICAL_MAP:
+        return _DEPT_TO_CANONICAL_MAP[lower]
+    if lower.startswith("culture & wellness"):
+        return "Culture & Traditional Healing"
+    if lower.startswith("prevention"):
+        return "Enhancement & Preservation (Prevention Services)"
+    if lower.startswith("growing up well"):
+        return "Growing Up Well (Protection Services)"
+    return None
+
 
 class CeoDashboardService:
     """Provides high-level authoritative aggregations and governance operations for CEO."""
@@ -95,49 +140,99 @@ class CeoDashboardService:
         period_start = today.replace(day=1)
 
         # ── 1. Workforce Aggregations ──────────────────────────────────────────
-        active_staff_res = await db.execute(
-            select(func.count(Employee.id)).where(
-                Employee.employment_status == "ACTIVE",
-                Employee.deleted_at.is_(None)
-            )
+        employees_res = await db.execute(
+            select(Employee).where(Employee.deleted_at.is_(None))
         )
-        total_active_staff = active_staff_res.scalar() or 0
+        all_employees = employees_res.scalars().all()
 
-        on_leave_res = await db.execute(
-            select(func.count(Employee.id)).where(
-                Employee.employment_status == "ON_LEAVE",
-                Employee.deleted_at.is_(None)
-            )
-        )
-        employees_on_leave = on_leave_res.scalar() or 0
+        total_active_staff = 0
+        employees_on_leave = 0
+        recent_hires = 0
+        total_departures = 0
+        staff_by_dept: dict[str, int] = {}
+        canonical_staff_by_dept: dict[str, int] = {}
+        staff_roster: list[StaffMemberSummary] = []
 
-        recent_hires_res = await db.execute(
-            select(func.count(Employee.id)).where(
-                Employee.hire_date >= period_start,
-                Employee.deleted_at.is_(None)
-            )
-        )
-        recent_hires = recent_hires_res.scalar() or 0
+        linked_user_ids: set[uuid.UUID] = set()
+        linked_emails: set[str] = set()
 
-        total_departures_res = await db.execute(
-            select(func.count(Employee.id)).where(
-                Employee.employment_status == "TERMINATED",
-                Employee.deleted_at.is_(None),
-                or_(Employee.end_date >= period_start, Employee.end_date.isnot(None)),
-            )
-        )
-        total_departures = total_departures_res.scalar() or 0
+        for e in all_employees:
+            status_norm = (e.employment_status or "ACTIVE").upper().strip().replace(" ", "_")
+            if e.user_id:
+                linked_user_ids.add(e.user_id)
+            email_norm = (e.email or "").lower().strip()
+            if email_norm:
+                linked_emails.add(email_norm)
 
-        # Staff by department
-        dept_staff_res = await db.execute(
-            select(Employee.department, func.count(Employee.id))
-            .where(
-                Employee.employment_status == "ACTIVE",
-                Employee.deleted_at.is_(None)
-            )
-            .group_by(Employee.department)
+            if e.hire_date and e.hire_date >= period_start:
+                recent_hires += 1
+
+            if status_norm == "ACTIVE":
+                total_active_staff += 1
+                dept_label = (e.department or "").strip() or "Unassigned"
+                staff_by_dept[dept_label] = staff_by_dept.get(dept_label, 0) + 1
+                canonical = _normalize_dept_to_canonical(dept_label)
+                if canonical:
+                    canonical_staff_by_dept[canonical] = canonical_staff_by_dept.get(canonical, 0) + 1
+
+                full_name = f"{e.first_name or ''} {e.last_name or ''}".strip() or e.email
+                staff_roster.append(
+                    StaffMemberSummary(
+                        id=str(e.id),
+                        full_name=full_name,
+                        email=e.email,
+                        position=e.position,
+                        department=dept_label,
+                        status="ACTIVE",
+                        source="employee",
+                        hire_date=e.hire_date,
+                    )
+                )
+            elif status_norm == "ON_LEAVE":
+                employees_on_leave += 1
+            elif status_norm == "TERMINATED" and (
+                (e.end_date is not None and e.end_date >= period_start) or e.end_date is not None
+            ):
+                total_departures += 1
+
+        # Include verified active platform staff Users not already represented by an Employee row
+        users_res = await db.execute(
+            select(User).where(User.deleted_at.is_(None))
         )
-        staff_by_dept = {r[0]: r[1] for r in dept_staff_res.all() if r[0]}
+        for u in users_res.scalars().all():
+            email_norm = (u.email_normalized or u.email or "").lower().strip()
+            if u.id in linked_user_ids or (email_norm and email_norm in linked_emails):
+                continue
+            if not (u.is_active and u.is_verified):
+                continue
+
+            total_active_staff += 1
+            dept_label = (u.department or "").strip() or "Unassigned"
+            staff_by_dept[dept_label] = staff_by_dept.get(dept_label, 0) + 1
+            canonical = _normalize_dept_to_canonical(dept_label)
+            if canonical:
+                canonical_staff_by_dept[canonical] = canonical_staff_by_dept.get(canonical, 0) + 1
+
+            created_date = u.created_at.date() if u.created_at else None
+            if created_date and created_date >= period_start:
+                recent_hires += 1
+
+            full_name = (u.full_name or u.display_name or u.email or "").strip()
+            staff_roster.append(
+                StaffMemberSummary(
+                    id=str(u.id),
+                    full_name=full_name,
+                    email=u.email,
+                    position=u.position,
+                    department=dept_label,
+                    status="ACTIVE",
+                    source="user",
+                    hire_date=created_date,
+                )
+            )
+
+        staff_by_dept = dict(sorted(staff_by_dept.items(), key=lambda kv: (-kv[1], kv[0].lower())))
+        staff_roster.sort(key=lambda m: (m.department.lower(), m.full_name.lower()))
 
         # Certification warnings (expiring within 30 days or expired)
         cert_warnings_res = await db.execute(
@@ -174,6 +269,7 @@ class CeoDashboardService:
             total_departures=MeasurableMetric(value=total_departures, is_available=True),
             staff_by_department=staff_by_dept,
             certification_warnings=MeasurableMetric(value=cert_warnings, is_available=True),
+            staff_roster=staff_roster,
         )
 
         # ── 2. Service Delivery & Caseload Aggregations ────────────────────────
@@ -713,7 +809,7 @@ class CeoDashboardService:
         dept_health_list: list[DepartmentHealthSummary] = []
         for dept in CANONICAL_DEPARTMENTS:
             code = dept["code"]
-            active_staff = staff_by_dept.get(code, 0)
+            active_staff = canonical_staff_by_dept.get(code, staff_by_dept.get(code, 0))
             # Match initiatives by exact code or partial
             dept_inits = [i for i in all_initiatives if i.department == code]
             active_inits = sum(1 for i in dept_inits if i.status in ["ON_TRACK", "AT_RISK", "DELAYED"])
