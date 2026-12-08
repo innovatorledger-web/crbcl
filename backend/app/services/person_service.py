@@ -213,7 +213,7 @@ class PersonService:
         perm_service = PermissionService(self.db)
 
         # Executive Leadership oversight (approved executive leadership roles only)
-        if any(r in user_roles for r in ["executive_director", "ceo"]):
+        if any(r in user_roles for r in ["executive_director", "ceo", "executive_officer"]):
             return
 
         person = await self.get_person_or_404(person_id)

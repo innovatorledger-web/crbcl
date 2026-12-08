@@ -55,6 +55,7 @@ export default function ExecutiveOfficePanel() {
   const [editTarget, setEditTarget] = useState(null);
   const [editForm, setEditForm] = useState({
     full_name: "",
+    role_key: "executive_assistant",
     is_active: true,
     full_access: false,
     sections: [],
@@ -105,6 +106,7 @@ export default function ExecutiveOfficePanel() {
     setEditTarget(account);
     setEditForm({
       full_name: account.full_name,
+      role_key: account.role_key || "executive_assistant",
       is_active: account.is_active,
       full_access: Boolean(account.full_access),
       sections: Array.isArray(account.sections) ? [...account.sections] : [],
@@ -314,7 +316,26 @@ export default function ExecutiveOfficePanel() {
                 <label className="font-medium block mb-1">Role / Position *</label>
                 <select
                   value={createForm.role_key}
-                  onChange={(e) => setCreateForm({ ...createForm, role_key: e.target.value })}
+                  onChange={(e) => {
+                    const nextRole = e.target.value;
+                    if (nextRole === "executive_officer") {
+                      setCreateForm({
+                        ...createForm,
+                        role_key: nextRole,
+                        full_access: true,
+                        sections: CEO_SECTION_OPTIONS.map((s) => s.key),
+                        actions: CEO_ACTION_OPTIONS.map((a) => a.key),
+                      });
+                    } else {
+                      setCreateForm({
+                        ...createForm,
+                        role_key: nextRole,
+                        full_access: false,
+                        sections: ["overview", "initiatives", "updates"],
+                        actions: ["submit_department_update"],
+                      });
+                    }
+                  }}
                   className="w-full border rounded px-2.5 py-2 bg-background"
                 >
                   <option value="executive_officer">Associate Executive Officer</option>
@@ -379,6 +400,33 @@ export default function ExecutiveOfficePanel() {
           <form onSubmit={handleUpdate} className="space-y-3 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
+                <label className="font-medium block mb-1">Role / Position *</label>
+                <select
+                  value={editForm.role_key}
+                  onChange={(e) => {
+                    const nextRole = e.target.value;
+                    if (nextRole === "executive_officer") {
+                      setEditForm({
+                        ...editForm,
+                        role_key: nextRole,
+                        full_access: true,
+                        sections: CEO_SECTION_OPTIONS.map((s) => s.key),
+                        actions: CEO_ACTION_OPTIONS.map((a) => a.key),
+                      });
+                    } else {
+                      setEditForm({
+                        ...editForm,
+                        role_key: nextRole,
+                      });
+                    }
+                  }}
+                  className="w-full border rounded px-2.5 py-2 bg-background"
+                >
+                  <option value="executive_officer">Associate Executive Officer</option>
+                  <option value="executive_assistant">CEO Assistant (Executive Assistant)</option>
+                </select>
+              </div>
+              <div>
                 <label className="font-medium block mb-1">Full Name</label>
                 <Input
                   required
@@ -386,16 +434,16 @@ export default function ExecutiveOfficePanel() {
                   onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })}
                 />
               </div>
-              <div className="flex items-end pb-2">
-                <label className="flex items-center gap-2 cursor-pointer font-medium">
-                  <input
-                    type="checkbox"
-                    checked={editForm.is_active}
-                    onChange={(e) => setEditForm({ ...editForm, is_active: e.target.checked })}
-                  />
-                  <span>Account Active</span>
-                </label>
-              </div>
+            </div>
+            <div className="flex items-center pb-1">
+              <label className="flex items-center gap-2 cursor-pointer font-medium">
+                <input
+                  type="checkbox"
+                  checked={editForm.is_active}
+                  onChange={(e) => setEditForm({ ...editForm, is_active: e.target.checked })}
+                />
+                <span>Account Active</span>
+              </label>
             </div>
             {renderScopeControls(editForm, setEditForm)}
             <DialogFooter>

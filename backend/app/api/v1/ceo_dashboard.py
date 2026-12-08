@@ -1235,6 +1235,19 @@ async def update_executive_office_account(
         update_fields["full_name"] = payload.full_name.strip()
     if payload.is_active is not None:
         update_fields["is_active"] = payload.is_active
+    if payload.role_key is not None and payload.role_key in DELEGATED_EXEC_ROLES:
+        await _ensure_exec_office_role_ready(db, payload.role_key)
+        await repo.assign_roles(target.id, [payload.role_key], assigned_by=current_user.id)
+        update_fields["position"] = (
+            "Associate Executive Officer"
+            if payload.role_key == "executive_officer"
+            else "Executive Assistant"
+        )
+        update_fields["department"] = (
+            "Executive"
+            if payload.role_key == "executive_officer"
+            else "Executive Administration"
+        )
     await repo.update(target, **update_fields)
 
     if payload.full_access is not None or payload.sections is not None or payload.actions is not None:

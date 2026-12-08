@@ -471,7 +471,14 @@ export default function AdminDashboard() {
 
     setDeleting(true);
     try {
-      await api.delete(`/api/v1/users/${deleteTarget.id}`);
+      const isExecOffice = deleteTarget.roles?.some((r) =>
+        ["executive_officer", "executive_assistant"].includes(String(r).toLowerCase())
+      );
+      if (isExecOffice) {
+        await api.ceoDashboard.deleteExecutiveOfficeAccount(deleteTarget.id);
+      } else {
+        await api.delete(`/api/v1/users/${deleteTarget.id}`);
+      }
       toast({
         title: "User Account Deleted",
         description: `Account for ${deleteTarget.full_name || deleteTarget.email} has been deleted.`,

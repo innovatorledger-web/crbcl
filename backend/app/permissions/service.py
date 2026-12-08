@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import uuid
 
 from sqlalchemy import select
@@ -77,6 +78,25 @@ class PermissionService:
         super_admin_roles = {"admin", "system_admin", "administrator", "super_admin", "system administrator"}
         return bool(user_roles & super_admin_roles)
 
+    async def _has_full_ceo_delegation(self, user_id: uuid.UUID, user_roles: set[str]) -> bool:
+        """Return True when an Associate Executive Officer has full_access=True in ceo_access preferences."""
+        if "executive_officer" not in user_roles:
+            return False
+        pref_res = await self.db.execute(
+            select(UserPreference.value).where(
+                UserPreference.user_id == user_id,
+                UserPreference.key == "ceo_access",
+            )
+        )
+        raw_val = pref_res.scalars().first()
+        if not raw_val:
+            return False
+        try:
+            parsed = json.loads(raw_val)
+            return bool(isinstance(parsed, dict) and parsed.get("full_access"))
+        except Exception:
+            return False
+
     async def get_user_permissions(self, user_id: uuid.UUID) -> set[str]:
         """Load all active permissions for a user across all active assigned roles with canonical fallback."""
         if await self.is_super_admin(user_id):
@@ -107,7 +127,10 @@ class PermissionService:
         # Canonical role-permission augmentation from ROLE_PERMISSIONS_MAP
         from app.core.seed import PERMISSIONS_DATA, ROLE_PERMISSIONS_MAP
 
-        if user_roles & {"ceo", "executive_director", "chief_executive_officer"}:
+        if (
+            user_roles & {"ceo", "executive_director", "chief_executive_officer"}
+            or await self._has_full_ceo_delegation(user_id, user_roles)
+        ):
             for p in PERMISSIONS_DATA:
                 k = p["key"]
                 permissions.add(k.value if hasattr(k, "value") else str(k))
@@ -135,7 +158,10 @@ class PermissionService:
             return None
 
         user_roles = await self.get_user_roles(user_id)
-        if any(r in user_roles for r in ["admin", "it_admin", "executive_director", "ceo", "director_manager"]):
+        if (
+            any(r in user_roles for r in ["admin", "it_admin", "executive_director", "ceo", "director_manager"])
+            or await self._has_full_ceo_delegation(user_id, user_roles)
+        ):
             return None
 
         # Fetch active team memberships
@@ -164,7 +190,10 @@ class PermissionService:
             return True
 
         user_roles = await self.get_user_roles(user_id)
-        if user_roles & {"ceo", "executive_director", "chief_executive_officer"}:
+        if (
+            user_roles & {"ceo", "executive_director", "chief_executive_officer"}
+            or await self._has_full_ceo_delegation(user_id, user_roles)
+        ):
             return True
 
         perms = await self.get_user_permissions(user_id)

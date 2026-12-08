@@ -18,9 +18,12 @@ import {
   RefreshCw,
   Send,
   Briefcase,
+  Crown,
+  Shield,
 } from "lucide-react";
 import { api } from "@/api";
 import TeamAccessPicker from "@/components/admin/TeamAccessPicker";
+import { CEO_SECTION_OPTIONS, CEO_ACTION_OPTIONS } from "@/components/ceo/ExecutiveOfficePanel";
 import { toast } from "@/components/ui/use-toast";
 import { DEPARTMENTS } from "@/constants/departments";
 import { POSITION_CATALOG } from "@/constants/positions";
@@ -41,10 +44,20 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
   const [role, setRole] = useState("");
   const [department, setDepartment] = useState("");
   const [teamAccess, setTeamAccess] = useState([]);
+  const [ceoFullAccess, setCeoFullAccess] = useState(false);
+  const [ceoSections, setCeoSections] = useState(["overview", "initiatives", "updates"]);
+  const [ceoActions, setCeoActions] = useState(["submit_department_update"]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [createdSuccess, setCreatedSuccess] = useState(null);
   const [copied, setCopied] = useState(false);
+
+  const isAssociateCEO = position === "Associate Executive Officer";
+  const isExecAssistant = position === "Executive Assistant";
+  const isCeoOfficePosition = isAssociateCEO || isExecAssistant;
+
+  const toggleCeoItem = (list, key) =>
+    list.includes(key) ? list.filter((item) => item !== key) : [...list, key];
 
   const generatePassword = () => {
     const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%";
@@ -65,6 +78,9 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
     setRole("");
     setDepartment("");
     setTeamAccess([]);
+    setCeoFullAccess(false);
+    setCeoSections(["overview", "initiatives", "updates"]);
+    setCeoActions(["submit_department_update"]);
     setError("");
     setCreatedSuccess(null);
     setCopied(false);
@@ -76,6 +92,20 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
       reset();
     }
   }, [open]);
+
+  useEffect(() => {
+    if (position === "Associate Executive Officer") {
+      setMode("direct");
+      setCeoFullAccess(true);
+      setCeoSections(CEO_SECTION_OPTIONS.map((s) => s.key));
+      setCeoActions(CEO_ACTION_OPTIONS.map((a) => a.key));
+    } else if (position === "Executive Assistant") {
+      setMode("direct");
+      setCeoFullAccess(false);
+      setCeoSections(["overview", "initiatives", "updates"]);
+      setCeoActions(["submit_department_update"]);
+    }
+  }, [position]);
 
   useEffect(() => {
     if (mode === "invite") {
@@ -111,6 +141,67 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
   const handleCreate = async (e) => {
     e.preventDefault();
     if (!email.trim()) return;
+
+    if (isCeoOfficePosition) {
+      if (!password) return;
+      if (password.length < 8) {
+        setError("Password must be at least 8 characters long.");
+        return;
+      }
+      const roleKey = isAssociateCEO ? "executive_officer" : "executive_assistant";
+      const assignedDept = isAssociateCEO ? "Executive" : "Executive Administration";
+      const allSectionKeys = CEO_SECTION_OPTIONS.map((s) => s.key);
+      const allActionKeys = CEO_ACTION_OPTIONS.map((a) => a.key);
+      const finalSections = ceoFullAccess ? allSectionKeys : ceoSections;
+      const finalActions = ceoFullAccess ? allActionKeys : ceoActions;
+
+      setLoading(true);
+      setError("");
+      try {
+        await api.ceoDashboard.createExecutiveOfficeAccount({
+          email: email.trim(),
+          full_name: fullName.trim() || email.split("@")[0],
+          password,
+          role_key: roleKey,
+          full_access: ceoFullAccess,
+          sections: finalSections,
+          actions: finalActions,
+        });
+
+        setCreatedSuccess({
+          mode: "direct",
+          fullName: fullName.trim() || email.split("@")[0],
+          email: email.trim(),
+          password,
+          role: roleKey,
+          position,
+          department: assignedDept,
+          ceoScopeSummary: ceoFullAccess
+            ? "Full CEO Authority (All Sections & Approvals)"
+            : `${finalSections.length} CEO section(s) · ${finalActions.length} control(s)`,
+        });
+
+        toast({
+          title: `${isAssociateCEO ? "Associate CEO" : "Executive Assistant"} Created`,
+          description: `${email.trim()} is active and connected directly to the CEO Dashboard.`,
+        });
+
+        if (onInvited) onInvited();
+      } catch (err) {
+        const msg =
+          err.data?.error?.message ||
+          err.data?.detail?.error?.message ||
+          err.data?.detail ||
+          err.response?.data?.detail?.error?.message ||
+          err.response?.data?.detail ||
+          err.message ||
+          "Failed to create Executive Office account.";
+        setError(typeof msg === "string" ? msg : "Failed to create Executive Office account.");
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
 
     if (mode === "direct") {
       if (!password) return;
@@ -236,14 +327,15 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
   const effectiveDirectRole =
     availableRoles.some((r) => r.key === role) ? role : defaultDirectRole;
 
-  const directSubmitDisabled =
-    loading ||
-    rolesLoading ||
-    Boolean(rolesError) ||
-    availableRoles.length === 0 ||
-    !effectiveDirectRole ||
-    !email.trim() ||
-    !password;
+  const directSubmitDisabled = isCeoOfficePosition
+    ? loading || !email.trim() || !password
+    : loading ||
+      rolesLoading ||
+      Boolean(rolesError) ||
+      availableRoles.length === 0 ||
+      !effectiveDirectRole ||
+      !email.trim() ||
+      !password;
 
   const inviteAssigningRole = Boolean(role && role !== PENDING_ROLE_VALUE);
   const inviteSubmitDisabled =
@@ -272,26 +364,28 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
               </DialogDescription>
             </DialogHeader>
 
-            <div className="grid grid-cols-2 gap-1 p-1 bg-muted rounded-lg text-xs font-medium">
-              <button
-                type="button"
-                onClick={() => handleModeSwitch("direct")}
-                className={`py-1.5 px-2 rounded-md transition-colors ${
-                  mode === "direct" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Direct Active Account
-              </button>
-              <button
-                type="button"
-                onClick={() => handleModeSwitch("invite")}
-                className={`py-1.5 px-2 rounded-md transition-colors ${
-                  mode === "invite" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
-                }`}
-              >
-                Send Email Invitation
-              </button>
-            </div>
+            {!isCeoOfficePosition && (
+              <div className="grid grid-cols-2 gap-1 p-1 bg-muted rounded-lg text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch("direct")}
+                  className={`py-1.5 px-2 rounded-md transition-colors ${
+                    mode === "direct" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Direct Active Account
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleModeSwitch("invite")}
+                  className={`py-1.5 px-2 rounded-md transition-colors ${
+                    mode === "invite" ? "bg-background shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Send Email Invitation
+                </button>
+              </div>
+            )}
 
             <form onSubmit={handleCreate} className="space-y-4 pt-1">
               {error && (
@@ -397,93 +491,192 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
                 </p>
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="create-department">Department</Label>
-                <Select value={department} onValueChange={setDepartment} disabled={loading}>
-                  <SelectTrigger id="create-department" className="w-full" aria-label="Department">
-                    <SelectValue placeholder="Select Department (Optional)..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {DEPARTMENTS.map((d) => (
-                      <SelectItem key={d} value={d}>
-                        {d}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-[11px] text-muted-foreground">
-                  Operational department (e.g. Resource Team, Growing Up Well, Policy &amp; Data). Distinct from role.
-                </p>
-              </div>
+              {isCeoOfficePosition ? (
+                <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 space-y-3">
+                  <div className="flex items-start gap-2.5">
+                    {isAssociateCEO ? (
+                      <Crown className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <Shield className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                    )}
+                    <div className="space-y-1">
+                      <p className="text-xs font-bold text-foreground">
+                        {isAssociateCEO
+                          ? "Directly Connected to CEO — Full CEO Authority"
+                          : "Directly Attached to CEO Office — Custom CEO Dashboard Access"}
+                      </p>
+                      <p className="text-[11px] text-muted-foreground leading-relaxed">
+                        {isAssociateCEO
+                          ? "This Associate CEO sees everything the CEO sees and can make decisions and approvals without waiting for the CEO. Account appears immediately in CEO Dashboard → Associate & CEO Assistant, where the CEO or Admin can edit role, adjust access, or delete it."
+                          : "Executive Assistants work directly with the CEO. Select the exact CEO Dashboard sections and actions this assistant can access below. Account appears immediately in CEO Dashboard → Associate & CEO Assistant, where the CEO or Admin can edit role, limit/increase access, or delete it."}
+                      </p>
+                    </div>
+                  </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="create-role">
-                  {mode === "invite" ? "Initial Security Role (Optional — Leave Pending if Unmapped)" : "Assigned Role & Responsibilities"}
-                </Label>
-                {rolesError ? (
-                  <div
-                    role="alert"
-                    data-testid="invite-roles-error"
-                    className="p-2.5 text-xs rounded-md bg-destructive/10 border border-destructive/20 text-destructive flex items-center justify-between gap-2"
-                  >
-                    <span>{rolesError}</span>
-                    {!rolesAuthError && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={retryRoles}
-                        disabled={rolesLoading}
-                        className="h-7 px-2 text-xs shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10"
-                      >
-                        <RefreshCw className={`w-3 h-3 mr-1 ${rolesLoading ? "animate-spin" : ""}`} />
-                        Retry
-                      </Button>
+                  <div className="grid grid-cols-3 gap-2 rounded-lg bg-background border p-2 text-[11px]">
+                    <div>
+                      <span className="text-muted-foreground block">Department</span>
+                      <span className="font-semibold">{isAssociateCEO ? "Executive" : "Executive Admin"}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Assigned Role</span>
+                      <span className="font-semibold">{position}</span>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground block">Landing Portal</span>
+                      <span className="font-semibold text-primary">/ceo</span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 rounded-lg border bg-background p-3">
+                    <label className="flex items-start justify-between gap-3 cursor-pointer">
+                      <div>
+                        <p className="text-xs font-semibold">
+                          {isAssociateCEO
+                            ? "Full CEO Authority (Recommended — Full CEO Visibility & Approvals)"
+                            : "Full CEO Dashboard Access"}
+                        </p>
+                        <p className="text-[11px] text-muted-foreground">
+                          {isAssociateCEO
+                            ? "Grants full access to all CEO Dashboard tabs, executive approvals, initiatives, and board actions."
+                            : "Enable to grant access to all CEO Dashboard tabs and controls, or keep unchecked to choose specific items."}
+                        </p>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={ceoFullAccess}
+                        onChange={(e) => setCeoFullAccess(e.target.checked)}
+                        className="h-4 w-4 mt-0.5"
+                      />
+                    </label>
+
+                    {!ceoFullAccess && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2.5 border-t">
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold uppercase text-muted-foreground">
+                            Visible CEO Sections
+                          </p>
+                          {CEO_SECTION_OPTIONS.map((sec) => (
+                            <label key={sec.key} className="flex items-center gap-2 text-xs cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={ceoSections.includes(sec.key)}
+                                onChange={() => setCeoSections(toggleCeoItem(ceoSections, sec.key))}
+                              />
+                              <span>{sec.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold uppercase text-muted-foreground">
+                            Allowed CEO Controls
+                          </p>
+                          {CEO_ACTION_OPTIONS.map((act) => (
+                            <label key={act.key} className="flex items-center gap-2 text-xs cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={ceoActions.includes(act.key)}
+                                onChange={() => setCeoActions(toggleCeoItem(ceoActions, act.key))}
+                              />
+                              <span>{act.label}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
-                ) : rolesLoading || availableRoles.length === 0 ? (
-                  <div className="p-2.5 text-xs rounded-md bg-muted border border-border text-muted-foreground flex items-center gap-2">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Loading canonical role catalog...</span>
+                </div>
+              ) : (
+                <>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="create-department">Department</Label>
+                    <Select value={department} onValueChange={setDepartment} disabled={loading}>
+                      <SelectTrigger id="create-department" className="w-full" aria-label="Department">
+                        <SelectValue placeholder="Select Department (Optional)..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {DEPARTMENTS.map((d) => (
+                          <SelectItem key={d} value={d}>
+                            {d}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-muted-foreground">
+                      Operational department (e.g. Resource Team, Growing Up Well, Policy &amp; Data). Distinct from role.
+                    </p>
                   </div>
-                ) : (
-                  <Select
-                    value={mode === "direct" ? effectiveDirectRole : role}
-                    onValueChange={setRole}
-                    disabled={loading}
-                  >
-                    <SelectTrigger id="create-role" className="w-full" aria-label="Assigned Role & Responsibilities">
-                      <SelectValue placeholder={rolesLoading ? "Loading canonical roles..." : "Select role..."} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {mode === "invite" && (
-                        <SelectItem value={PENDING_ROLE_VALUE}>
-                          Leave Security Role Pending Admin Review (Zero Access)
-                        </SelectItem>
-                      )}
-                      {availableRoles.map((r) => (
-                        <SelectItem key={r.key} value={r.key}>
-                          {r.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                )}
-                <p className="text-[11px] text-muted-foreground">
-                  {mode === "invite" && (!role || role === PENDING_ROLE_VALUE) ? (
-                    <>Account will hold <strong>zero effective permissions or dashboard access</strong> until an administrator explicitly assigns a canonical role.</>
-                  ) : (mode === "direct" ? effectiveDirectRole : role) ? (
-                    <>
-                      User will automatically land on: <strong>{getDashboardPathForRole(mode === "direct" ? effectiveDirectRole : role)}</strong> upon login.
-                    </>
-                  ) : (
-                    <>Role assignment requires the authorized server role catalog.</>
-                  )}
-                </p>
-              </div>
 
-              {(mode === "direct" || inviteAssigningRole) && (
-                <TeamAccessPicker value={teamAccess} onChange={setTeamAccess} disabled={loading} />
+                  <div className="space-y-1.5">
+                    <Label htmlFor="create-role">
+                      {mode === "invite" ? "Initial Security Role (Optional — Leave Pending if Unmapped)" : "Assigned Role & Responsibilities"}
+                    </Label>
+                    {rolesError ? (
+                      <div
+                        role="alert"
+                        data-testid="invite-roles-error"
+                        className="p-2.5 text-xs rounded-md bg-destructive/10 border border-destructive/20 text-destructive flex items-center justify-between gap-2"
+                      >
+                        <span>{rolesError}</span>
+                        {!rolesAuthError && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={retryRoles}
+                            disabled={rolesLoading}
+                            className="h-7 px-2 text-xs shrink-0 border-destructive/30 text-destructive hover:bg-destructive/10"
+                          >
+                            <RefreshCw className={`w-3 h-3 mr-1 ${rolesLoading ? "animate-spin" : ""}`} />
+                            Retry
+                          </Button>
+                        )}
+                      </div>
+                    ) : rolesLoading || availableRoles.length === 0 ? (
+                      <div className="p-2.5 text-xs rounded-md bg-muted border border-border text-muted-foreground flex items-center gap-2">
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Loading canonical role catalog...</span>
+                      </div>
+                    ) : (
+                      <Select
+                        value={mode === "direct" ? effectiveDirectRole : role}
+                        onValueChange={setRole}
+                        disabled={loading}
+                      >
+                        <SelectTrigger id="create-role" className="w-full" aria-label="Assigned Role & Responsibilities">
+                          <SelectValue placeholder={rolesLoading ? "Loading canonical roles..." : "Select role..."} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {mode === "invite" && (
+                            <SelectItem value={PENDING_ROLE_VALUE}>
+                              Leave Security Role Pending Admin Review (Zero Access)
+                            </SelectItem>
+                          )}
+                          {availableRoles.map((r) => (
+                            <SelectItem key={r.key} value={r.key}>
+                              {r.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    )}
+                    <p className="text-[11px] text-muted-foreground">
+                      {mode === "invite" && (!role || role === PENDING_ROLE_VALUE) ? (
+                        <>Account will hold <strong>zero effective permissions or dashboard access</strong> until an administrator explicitly assigns a canonical role.</>
+                      ) : (mode === "direct" ? effectiveDirectRole : role) ? (
+                        <>
+                          User will automatically land on: <strong>{getDashboardPathForRole(mode === "direct" ? effectiveDirectRole : role)}</strong> upon login.
+                        </>
+                      ) : (
+                        <>Role assignment requires the authorized server role catalog.</>
+                      )}
+                    </p>
+                  </div>
+
+                  {(mode === "direct" || inviteAssigningRole) && (
+                    <TeamAccessPicker value={teamAccess} onChange={setTeamAccess} disabled={loading} />
+                  )}
+                </>
               )}
 
               <DialogFooter className="pt-2">
@@ -607,6 +800,12 @@ export default function InviteUserDialog({ open, onOpenChange, onInvited }) {
                   {createdSuccess.role.replace(/_/g, " ")}
                 </span>
               </div>
+              {createdSuccess.ceoScopeSummary && (
+                <div className="flex justify-between items-center text-xs">
+                  <span className="text-muted-foreground">CEO Dashboard Scope:</span>
+                  <span className="font-semibold text-primary">{createdSuccess.ceoScopeSummary}</span>
+                </div>
+              )}
               <div className="flex justify-between items-center text-xs border-t border-border pt-2">
                 <span className="text-muted-foreground">Initial Destination:</span>
                 <span className="font-semibold text-emerald-600 dark:text-emerald-400">
