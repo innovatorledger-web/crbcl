@@ -1,10 +1,13 @@
 import React, { useEffect, useRef, useState } from "react";
 import { signaturesApi } from "@/api/signatures";
+import { useAuth } from "@/context/AuthContext";
+import { isUserAdmin } from "@/components/auth/AdminProtectedRoute";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/ui/use-toast";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   Edit3,
@@ -16,6 +19,38 @@ import {
   Upload,
   XCircle,
 } from "lucide-react";
+
+const AUTO_APPROVED_ROLE_KEYS = new Set([
+  "ceo",
+  "chief_executive_officer",
+  "it_admin",
+  "admin",
+  "administrator",
+  "system_admin",
+  "super_admin",
+  "system administrator",
+]);
+
+function isAutoApprovedRole(user) {
+  if (!user) return false;
+  if (isUserAdmin(user)) return true;
+  const rawRoles = Array.isArray(user?.roles)
+    ? user.roles
+    : user?.role
+    ? [user.role]
+    : [];
+  const normalized = rawRoles
+    .map((r) => (typeof r === "string" ? r : r?.key || r?.name || r?.role || ""))
+    .map((r) => String(r).toLowerCase().trim())
+    .filter(Boolean);
+  return normalized.some((r) => AUTO_APPROVED_ROLE_KEYS.has(r));
+}
+
+function isNotFoundError(err) {
+  const status = err?.status ?? err?.response?.status;
+  const msg = String(err?.message || "").toLowerCase();
+  return status === 404 || msg.includes("not found");
+}
 
 function normalizeImageFileToPng(file) {
   return new Promise((resolve, reject) => {
@@ -85,6 +120,7 @@ function StatusBadge({ status }) {
 }
 
 export default function ProfileSignatureManager() {
+  const { user } = useAuth();
   const [signatureInfo, setSignatureInfo] = useState(null);
   const [loading, setLoading] = useState(true);
   const [isEditing, setIsEditing] = useState(false);
@@ -93,6 +129,7 @@ export default function ProfileSignatureManager() {
   const [uploadedDataUrl, setUploadedDataUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [backendNotDeployed, setBackendNotDeployed] = useState(false);
 
   const canvasRef = useRef(null);
   const uploadInputRef = useRef(null);
@@ -103,14 +140,20 @@ export default function ProfileSignatureManager() {
     try {
       setLoading(true);
       const data = await signaturesApi.getMySignature();
+      setBackendNotDeployed(false);
       setSignatureInfo(data);
       setIsEditing(!data?.has_signature);
     } catch (err) {
-      toast({
-        variant: "destructive",
-        title: "Failed to load signature",
-        description: err?.message || "Could not load your saved signature.",
-      });
+      if (isNotFoundError(err)) {
+        setBackendNotDeployed(true);
+        setIsEditing(true);
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Failed to load signature",
+          description: err?.message || "Could not load your saved signature.",
+        });
+      }
     } finally {
       setLoading(false);
     }
@@ -214,10 +257,24 @@ export default function ProfileSignatureManager() {
     }
   };
 
-  const activeDraftUrl = mode === "DRAW" ? drawnDataUrl : uploadedDataUrl;
+  const activeDraftUrl =
+    mode === "DRAW"
+      ? drawnDataUrl ||
+        (hasStrokesRef.current && canvasRef.current
+          ? canvasRef.current.toDataURL("image/png")
+          : "")
+      : uploadedDataUrl;
 
   const handleSave = async () => {
-    if (!activeDraftUrl) {
+    const urlToSave =
+      mode === "DRAW"
+        ? drawnDataUrl ||
+          (hasStrokesRef.current && canvasRef.current
+            ? canvasRef.current.toDataURL("image/png")
+            : "")
+        : uploadedDataUrl;
+
+    if (!urlToSave) {
       toast({
         variant: "destructive",
         title: "Signature required",
@@ -232,9 +289,10 @@ export default function ProfileSignatureManager() {
     setSaving(true);
     try {
       const saved = await signaturesApi.saveMySignature({
-        data_url: activeDraftUrl,
+        data_url: urlToSave,
         method: mode,
       });
+      setBackendNotDeployed(false);
       setSignatureInfo(saved);
       setIsEditing(false);
       setDrawnDataUrl("");
@@ -248,11 +306,21 @@ export default function ProfileSignatureManager() {
             : "Your signature is pending IT Administrator review. You will be notified once approved.",
       });
     } catch (err) {
-      toast({
-        variant: "destructive",
-        title: "Failed to save signature",
-        description: err?.message || "Could not save your signature.",
-      });
+      if (isNotFoundError(err)) {
+        setBackendNotDeployed(true);
+        toast({
+          variant: "destructive",
+          title: "Backend Signature API Not Live Yet",
+          description:
+            "The Railway backend server needs to be redeployed from branch 'release-board-testing' so /api/v1/users/me/signature is available.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Failed to save signature",
+          description: err?.message || "Could not save your signature.",
+        });
+      }
     } finally {
       setSaving(false);
     }
@@ -292,7 +360,17 @@ export default function ProfileSignatureManager() {
     );
   }
 
-  const requiresApproval = signatureInfo?.requires_admin_approval !== false;
+  const isAutoApproved =
+    isAutoApprovedRole(user) || signatureInfo?.requires_admin_approval === false;
+  const requiresApproval = !isAutoApproved;
+  const saveButtonLabel =
+    mode === "DRAW"
+      ? requiresApproval
+        ? "Submit Drawn Signature for Approval"
+        : "Save Drawn Signature"
+      : requiresApproval
+      ? "Submit Uploaded Signature for Approval"
+      : "Save Uploaded Signature";
 
   return (
     <Card className="border-border shadow-sm">
@@ -303,7 +381,7 @@ export default function ProfileSignatureManager() {
               <PenTool className="w-5 h-5 text-primary" /> Saved Digital Signature
             </CardTitle>
             <CardDescription className="mt-1">
-              Create or upload your signature once, then click <strong>Use My Saved Signature</strong> anywhere in the platform that requires signing.
+              Choose <strong>ONE</strong> option below: either draw your signature manually <strong>OR</strong> upload a signature image (you do not need both). Once saved, click <strong>Use My Saved Signature</strong> anywhere signing is required.
             </CardDescription>
           </div>
           <StatusBadge status={signatureInfo?.status} />
@@ -311,6 +389,14 @@ export default function ProfileSignatureManager() {
       </CardHeader>
 
       <CardContent className="space-y-5">
+        {backendNotDeployed && (
+          <div className="p-3.5 rounded-xl border border-amber-300 bg-amber-50 text-amber-950 text-xs flex items-start gap-2.5">
+            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <strong>Backend Update Pending on Railway:</strong> The live backend server returned <code>404 Not Found</code> for <code>/api/v1/users/me/signature</code>. Please redeploy your Railway backend from the <code>release-board-testing</code> branch (or merge <code>release-board-testing</code> into <code>main</code>) to enable saving signatures.
+            </div>
+          </div>
+        )}
         {/* Role & Approval Banner */}
         {!requiresApproval ? (
           <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-emerald-900 text-xs flex items-start gap-2.5">
@@ -470,12 +556,12 @@ export default function ProfileSignatureManager() {
                   className="hidden"
                 />
                 {uploadedDataUrl ? (
-                  <div className="space-y-3">
-                    <div className="rounded-xl border border-emerald-500/40 bg-white p-5 flex items-center justify-center min-h-[160px]">
+                  <div className="space-y-2.5">
+                    <div className="rounded-xl border border-emerald-500/40 bg-white p-3 flex items-center justify-center min-h-[120px]">
                       <img
                         src={uploadedDataUrl}
                         alt="Uploaded signature preview"
-                        className="max-h-36 w-auto object-contain"
+                        className="max-h-28 w-auto object-contain"
                       />
                     </div>
                     <div className="flex justify-end">
@@ -530,10 +616,8 @@ export default function ProfileSignatureManager() {
                     <Loader2 className="w-4 h-4 animate-spin" />
                     Saving...
                   </>
-                ) : requiresApproval ? (
-                  "Save & Submit for Approval"
                 ) : (
-                  "Save Signature"
+                  saveButtonLabel
                 )}
               </Button>
             </div>
