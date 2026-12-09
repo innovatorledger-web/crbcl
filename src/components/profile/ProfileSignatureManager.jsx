@@ -3,7 +3,7 @@ import { signaturesApi } from "@/api/signatures";
 import { useAuth } from "@/context/AuthContext";
 import { isUserAdmin } from "@/components/auth/AdminProtectedRoute";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "@/components/ui/use-toast";
 import {
@@ -14,7 +14,6 @@ import {
   Loader2,
   PenTool,
   RotateCcw,
-  ShieldCheck,
   Trash2,
   Upload,
   XCircle,
@@ -375,15 +374,10 @@ export default function ProfileSignatureManager() {
   return (
     <Card className="border-border shadow-sm">
       <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <PenTool className="w-5 h-5 text-primary" /> Saved Digital Signature
-            </CardTitle>
-            <CardDescription className="mt-1">
-              Choose <strong>ONE</strong> option below: either draw your signature manually <strong>OR</strong> upload a signature image (you do not need both). Once saved, click <strong>Use My Saved Signature</strong> anywhere signing is required.
-            </CardDescription>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <CardTitle className="flex items-center gap-2">
+            <PenTool className="w-5 h-5 text-primary" /> Saved Digital Signature
+          </CardTitle>
           <StatusBadge status={signatureInfo?.status} />
         </div>
       </CardHeader>
@@ -397,39 +391,13 @@ export default function ProfileSignatureManager() {
             </div>
           </div>
         )}
-        {/* Role & Approval Banner */}
-        {!requiresApproval ? (
-          <div className="p-3 rounded-xl border border-emerald-200 bg-emerald-50/70 text-emerald-900 text-xs flex items-start gap-2.5">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <strong>Immediate Activation:</strong> CEO and IT Administrator signatures do not require separate approval and activate immediately upon saving.
-            </div>
-          </div>
-        ) : signatureInfo?.status === "PENDING" ? (
-          <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/80 text-amber-900 text-xs flex items-start gap-2.5">
-            <Clock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-            <div>
-              <strong>Pending IT Admin Approval:</strong> An IT Administrator has been notified to preview and approve your signature. Until approved, one-click reuse is disabled and forms require manual signing.
-            </div>
-          </div>
-        ) : signatureInfo?.status === "DECLINED" ? (
+        {signatureInfo?.status === "DECLINED" && signatureInfo?.decline_reason && (
           <div className="p-3.5 rounded-xl border border-red-200 bg-red-50/80 text-red-900 text-xs flex items-start gap-2.5">
             <XCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
             <div>
-              <strong>Signature Declined{signatureInfo?.reviewed_by_name ? ` by ${signatureInfo.reviewed_by_name}` : ""}:</strong>{" "}
-              {signatureInfo?.decline_reason || "Please draw or upload a clearer signature and submit again."}
+              <strong>Declined{signatureInfo?.reviewed_by_name ? ` by ${signatureInfo.reviewed_by_name}` : ""}:</strong>{" "}
+              {signatureInfo.decline_reason}
             </div>
-          </div>
-        ) : signatureInfo?.status === "APPROVED" ? (
-          <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 text-emerald-900 text-xs flex items-start gap-2.5">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-            <div>
-              <strong>Ready Across Platform:</strong> Your saved signature is approved and can be applied with one click in signing dialogs and monthly reports. Editing it will require re-approval.
-            </div>
-          </div>
-        ) : (
-          <div className="p-3.5 rounded-xl border border-border bg-muted/40 text-muted-foreground text-xs">
-            Staff signatures require IT Administrator approval before one-click reuse becomes available.
           </div>
         )}
 
