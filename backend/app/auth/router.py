@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 import json
 import logging
 import re
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Cookie, Depends, HTTPException, Query, Request, Response, status
 from sqlalchemy import func, select
@@ -527,7 +527,14 @@ async def register(body: RegisterRequest, db: AsyncSession = Depends(get_db)):
             select(User.id)
             .join(UserRole, UserRole.user_id == User.id)
             .join(Role, Role.id == UserRole.role_id)
-            .where(Role.key.in_(["executive_director", "it_admin", "director_manager"]), User.is_active.is_(True))
+            .where(Role.key.in_(["executive_director", "it_admin",
+    "policy_staff",
+    "policy_analyst",
+    "policy_manager",
+    "policy",
+    "policy staff",
+    "policy analyst",
+    "policy manager", "director_manager"]), User.is_active.is_(True))
         )
         admin_res = await db.execute(admin_query)
         admin_ids = set(admin_res.scalars().all())

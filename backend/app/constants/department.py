@@ -43,6 +43,7 @@ DEPARTMENTS = [
     "Culture & Wellness",
     "Culture & Wellness - Kukom/Mushoms",
     # Legacy aliases retained for backward-compatible test data
+    "Post Majority",
     "Case Management",
     "Administration",
 ]

@@ -38,6 +38,12 @@ export default function TherapyDashboard() {
                 Team Dashboards
               </Button>
             </Link>
+            <Link to="/company-policy">
+              <Button variant="ghost" size="sm">
+                <BookOpen className="w-4 h-4 mr-1.5" />
+                Agency Policies
+              </Button>
+            </Link>
           </div>
         }
       />
@@ -198,6 +204,16 @@ export default function TherapyDashboard() {
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-2">
+              <Link
+                to="/company-policy"
+                className="flex items-center justify-between p-2.5 rounded-lg border border-border hover:bg-muted/50 transition-colors text-xs font-medium text-foreground group"
+              >
+                <span className="flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-muted-foreground group-hover:text-primary transition-colors" />
+                  Agency Operational Policies
+                </span>
+                <span className="text-[10px] text-muted-foreground uppercase">View</span>
+              </Link>
               <Link
                 to="/teams"
                 className="flex items-center justify-between p-2.5 rounded-lg border border-border hover:bg-muted/50 transition-colors text-xs font-medium text-foreground group"
