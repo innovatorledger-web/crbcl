@@ -130,15 +130,12 @@ export default function EditUserDialog({ user, open, onOpenChange, onSaved }) {
         position: position || null,
       });
       try {
-        const stored = localStorage.getItem("crbcl_current_user");
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (parsed && (parsed.id === user.id || parsed.email === user.email)) {
-            parsed.role = role;
-            parsed.roles = [role];
-            parsed.team_access = teamAccess;
-            localStorage.setItem("crbcl_current_user", JSON.stringify(parsed));
-          }
+        const parsed = api.auth.getStoredUser();
+        if (parsed && (parsed.id === user.id || parsed.email === user.email)) {
+          parsed.role = role;
+          parsed.roles = [role];
+          parsed.team_access = teamAccess;
+          api.auth.setStoredUser(parsed);
         }
       } catch (e) {}
 

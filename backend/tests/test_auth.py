@@ -251,6 +251,8 @@ async def test_admin_hardcoded_passwords_rejected(client: AsyncClient, db_sessio
         json={"email": "admin@crbcl.ca", "password": "RealAdminPassword999#"},
     )
     assert ok_res.status_code == 200
+    admin_info = ok_res.json().get("user") or {}
+    assert admin_info.get("roles") == ["it_admin"]
 
 
 @pytest.mark.asyncio

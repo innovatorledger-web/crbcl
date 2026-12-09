@@ -21,7 +21,9 @@ export const AuthProvider = ({ children }) => {
       setIsLoadingPublicSettings(true);
       setAuthError(null);
 
-      // Check if user is authenticated
+      // Ensure legacy IT Admin sessions never leak into Staff Portal
+      api.auth.ensurePortalIsolation();
+      // Check if user is authenticated for the active portal
       const token = api.auth.getToken();
       if (token) {
         await checkUserAuth();
@@ -65,19 +67,16 @@ export const AuthProvider = ({ children }) => {
       console.error('User auth check failed:', error);
 
       // Offline resilience: If network is offline, but user has saved session, preserve authenticated session
-      const cachedUserStr = localStorage.getItem('crbcl_current_user');
+      const cachedUser = api.auth.getStoredUser();
       const token = api.auth.getToken();
       const isNetworkOffline = !navigator.onLine || error.message?.includes('Network') || error.message?.includes('Failed to fetch') || !error.status;
 
-      if (token && cachedUserStr && isNetworkOffline) {
-        try {
-          const cachedUser = JSON.parse(cachedUserStr);
-          setUser(cachedUser);
-          setIsAuthenticated(true);
-          setIsLoadingAuth(false);
-          setAuthChecked(true);
-          return;
-        } catch (_) {}
+      if (token && cachedUser && isNetworkOffline) {
+        setUser(cachedUser);
+        setIsAuthenticated(true);
+        setIsLoadingAuth(false);
+        setAuthChecked(true);
+        return;
       }
 
       setIsLoadingAuth(false);

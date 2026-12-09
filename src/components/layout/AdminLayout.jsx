@@ -16,7 +16,10 @@ import {
   Activity,
   UserCheck,
   Inbox,
-  FileText
+  FileText,
+  Crown,
+  User,
+  Bell
 } from "lucide-react";
 import { api } from "@/api";
 import crbclEmblem from "@/assets/crbcl-emblem.png";
@@ -34,6 +37,7 @@ import {
 
 const ADMIN_NAV_ITEMS = [
   { label: "Admin & IT Portal", icon: Shield, path: "/admin" },
+  { label: "CEO Dashboard", icon: Crown, path: "/admin/ceo" },
   { label: "Intake Form", icon: Inbox, path: "/admin/intake/new" },
   { label: "Intake & Referrals", icon: FileText, path: "/admin/intake" },
   { label: "Enterprise Integrations", icon: Cpu, path: "/admin/integrations" },
@@ -114,15 +118,15 @@ export default function AdminLayout() {
           Cross-Platform Switch
         </div>
 
-        <Link
-          to="/"
+        <a
+          href="/"
           onClick={() => setMobileOpen(false)}
           className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-amber-300 hover:bg-amber-500/10 transition-colors"
           title="Switch to Staff Platform"
         >
           <ArrowLeftRight className="w-[18px] h-[18px] flex-shrink-0 text-amber-400" />
           {!collapsed && <span>Staff Platform</span>}
-        </Link>
+        </a>
       </nav>
 
       {/* Admin Sign Out Footer */}
@@ -226,10 +230,22 @@ export default function AdminLayout() {
                   </Link>
                 </DropdownMenuItem>
                 <DropdownMenuItem asChild>
-                  <Link to="/" className="cursor-pointer">
+                  <Link to="/admin/profile" className="cursor-pointer">
+                    <User className="w-4 h-4 mr-2 text-purple-600" />
+                    My Profile & Signature
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/admin/notifications" className="cursor-pointer">
+                    <Bell className="w-4 h-4 mr-2 text-amber-500" />
+                    Notifications
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href="/" className="cursor-pointer">
                     <ArrowLeftRight className="w-4 h-4 mr-2 text-amber-500" />
                     Switch to Staff Platform
-                  </Link>
+                  </a>
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

@@ -96,7 +96,8 @@ export default function NotificationBell() {
     setIsOpen(false);
 
     const targetRoute = getNotificationTargetRoute(notification, user);
-    navigate(targetRoute || "/notifications");
+    const isAdminPath = typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
+    navigate(targetRoute || (isAdminPath ? "/admin/notifications" : "/notifications"));
   };
 
   return (
@@ -204,7 +205,8 @@ export default function NotificationBell() {
               type="button"
               onClick={() => {
                 setIsOpen(false);
-                navigate("/notifications");
+                const isAdminPath = typeof window !== "undefined" && window.location.pathname.startsWith("/admin");
+                navigate(isAdminPath ? "/admin/notifications" : "/notifications");
               }}
               className="w-full py-1.5 rounded-lg text-xs font-semibold text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 transition-colors flex items-center justify-center gap-1"
             >

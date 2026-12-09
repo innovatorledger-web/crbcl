@@ -3,6 +3,7 @@ import { useNavigate, useLocation } from "react-router-dom";
 import {
   Inbox, Plus, Search, AlertTriangle, CheckCircle, Clock, Users, ChevronRight, FileText, RefreshCw, ShieldAlert
 } from "lucide-react";
+import { api } from "@/api";
 import { referralsApi } from "@/api/referrals";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -44,7 +45,7 @@ export default function IntakeList() {
 
   const [canCreateIntake] = useState(() => {
     try {
-      const u = JSON.parse(localStorage.getItem("crbcl_current_user") || "{}");
+      const u = api.auth.getStoredUser() || {};
       const email = String(u?.email || "").toLowerCase().trim();
       const r = (Array.isArray(u?.roles) ? u.roles : (u?.role ? [u.role] : []))
         .map(x => String(typeof x === "string" ? x : (x?.key || x?.name || "")).toLowerCase().trim());
@@ -74,7 +75,7 @@ export default function IntakeList() {
 
   const [canApproveIntake] = useState(() => {
     try {
-      const u = JSON.parse(localStorage.getItem("crbcl_current_user") || "{}");
+      const u = api.auth.getStoredUser() || {};
       const r = (Array.isArray(u?.roles) ? u.roles : (u?.role ? [u.role] : []))
         .map(x => String(typeof x === "string" ? x : (x?.key || x?.name || "")).toLowerCase().trim());
       const perms = (Array.isArray(u?.permissions) ? u.permissions : [])

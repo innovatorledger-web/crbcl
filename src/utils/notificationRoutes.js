@@ -46,14 +46,18 @@ export function getNotificationTargetRoute(notif, currentUser = null) {
   if (entityType === "team" || type === "TEAM_ACCESS_READY" || type === "ROLE_UPDATED") {
     return "/teams";
   }
+  const isAdminPath =
+    typeof window !== "undefined" &&
+    (window.location.pathname === "/admin" || window.location.pathname.startsWith("/admin/"));
+
   if (type === "SECURITY_NEW_DEVICE_LOGIN") {
-    return "/profile";
+    return isAdminPath ? "/admin/profile" : "/profile";
   }
   if (type === "SIGNATURE_APPROVAL_REQUEST") {
-    return "/notifications?tab=signatures";
+    return isAdminPath ? "/admin/notifications?tab=signatures" : "/notifications?tab=signatures";
   }
   if (type === "SIGNATURE_APPROVED" || type === "SIGNATURE_DECLINED") {
-    return "/profile?tab=signature";
+    return isAdminPath ? "/admin/profile?tab=signature" : "/profile?tab=signature";
   }
   if (entityType === "post_majority_report" || type.startsWith("POST_MAJORITY_")) {
     return entityId ? `/post-majority/monthly-reports?reportId=${entityId}` : "/post-majority/monthly-reports";

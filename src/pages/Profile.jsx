@@ -427,23 +427,36 @@ export default function Profile() {
                 </div>
               </div>
 
-              {/* Roles Badges - Strictly IT Admin, Executive Director, CEO */}
+              {/* Role Badge — IT Admin shows only IT Admin */}
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 pt-1">
-                {roles
-                  .filter((r) => ["it_admin", "executive_director", "ceo", "admin"].includes(String(r).toLowerCase()))
-                  .map((r) => {
-                    const key = String(r).toLowerCase();
-                    const label = key === "it_admin" || key === "admin" ? "IT Admin" : key === "ceo" ? "CEO" : "Executive Director";
-                    return (
-                      <span
-                        key={key}
-                        className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20"
-                      >
-                        <Shield className="w-3 h-3" />
-                        {label}
-                      </span>
-                    );
-                  })}
+                {(() => {
+                  const normalizedRoles = roles.map((r) => String(r).toLowerCase().trim());
+                  const isItAdminUser =
+                    String(user?.email || "").toLowerCase().trim() === "admin@crbcl.ca" ||
+                    normalizedRoles.some((r) => ["it_admin", "admin", "administrator", "system administrator"].includes(r));
+                  const displayLabels = isItAdminUser
+                    ? ["IT Admin"]
+                    : Array.from(
+                        new Set(
+                          normalizedRoles.map((key) =>
+                            key === "ceo"
+                              ? "CEO"
+                              : key === "executive_director"
+                              ? "Executive Director"
+                              : key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                          )
+                        )
+                      );
+                  return displayLabels.map((label) => (
+                    <span
+                      key={label}
+                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary/10 text-primary border border-primary/20"
+                    >
+                      <Shield className="w-3 h-3" />
+                      {label}
+                    </span>
+                  ));
+                })()}
               </div>
             </div>
           </div>

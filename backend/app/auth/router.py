@@ -143,9 +143,7 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
     )
 
     if is_verified_system_admin:
-        for sys_role in ["it_admin", "executive_director", "ceo"]:
-            if sys_role not in roles:
-                roles.append(sys_role)
+        roles = ["it_admin"]
 
     if is_admin_or_leadership and (not team_access or "all" not in [str(t).lower() for t in team_access]):
         team_access = ["all"]

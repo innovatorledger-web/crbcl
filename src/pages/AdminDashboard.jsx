@@ -323,8 +323,7 @@ export default function AdminDashboard() {
 
     let localUser = null;
     try {
-      const stored = localStorage.getItem("crbcl_current_user");
-      if (stored) localUser = JSON.parse(stored);
+      localUser = api.auth.getStoredUser();
     } catch {}
 
     // Verify stored session immediately to avoid reload/flash
