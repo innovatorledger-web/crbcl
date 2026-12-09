@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useContext, useRef } from "react";
 import { postMajorityReportsApi } from "@/api/postMajorityReports";
+import { signaturesApi } from "@/api/signatures";
 import { config } from "@/lib/config";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -204,6 +205,25 @@ function SignaturePad({ value, onChange, disabled = false }) {
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const hasDrawnRef = useRef(false);
+  const [savedSig, setSavedSig] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const fetchSaved = () => {
+      signaturesApi
+        .getMySignature()
+        .then((data) => {
+          if (active) setSavedSig(data);
+        })
+        .catch(() => {});
+    };
+    fetchSaved();
+    window.addEventListener("crbcl:signature-updated", fetchSaved);
+    return () => {
+      active = false;
+      window.removeEventListener("crbcl:signature-updated", fetchSaved);
+    };
+  }, []);
 
   const drawWhiteBackdrop = (ctx, width, height) => {
     ctx.save();
@@ -229,7 +249,13 @@ function SignaturePad({ value, onChange, disabled = false }) {
       const img = new Image();
       img.onload = () => {
         drawWhiteBackdrop(ctx, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        const scale = Math.min(
+          canvas.width / (img.width || canvas.width),
+          canvas.height / (img.height || canvas.height)
+        );
+        const dw = (img.width || canvas.width) * scale;
+        const dh = (img.height || canvas.height) * scale;
+        ctx.drawImage(img, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
         hasDrawnRef.current = true;
       };
       img.src = value;
@@ -299,23 +325,52 @@ function SignaturePad({ value, onChange, disabled = false }) {
     if (onChange) onChange("");
   };
 
+  const handleUseSaved = () => {
+    if (disabled || !savedSig?.can_use_saved || !savedSig?.approved_data_url) return;
+    if (onChange) {
+      onChange(savedSig.approved_data_url);
+    }
+    toast({
+      title: "Saved Signature Applied",
+      description: "Your approved profile signature has been placed in this form.",
+    });
+  };
+
   return (
     <div className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Label className="text-xs font-semibold flex items-center gap-1.5">
           <PenTool className="w-3.5 h-3.5 text-primary" />
           Staff Signature (Draw with mouse or touch) <span className="text-destructive">*</span>
         </Label>
         {!disabled && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={handleClear}
-            className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
-          >
-            <RotateCcw className="w-3 h-3" /> Clear Signature
-          </Button>
+          <div className="flex items-center gap-1.5">
+            {savedSig?.can_use_saved && savedSig?.approved_data_url && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={handleUseSaved}
+                className="h-7 px-2.5 text-xs border-emerald-500/40 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 gap-1"
+              >
+                <CheckCircle2 className="w-3 h-3" /> Use My Saved Signature
+              </Button>
+            )}
+            {savedSig?.status === "PENDING" && (
+              <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 font-medium">
+                Saved Signature Pending Admin Approval
+              </span>
+            )}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={handleClear}
+              className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
+            >
+              <RotateCcw className="w-3 h-3" /> Clear Signature
+            </Button>
+          </div>
         )}
       </div>
 

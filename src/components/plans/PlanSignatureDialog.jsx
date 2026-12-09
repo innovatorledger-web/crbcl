@@ -1,14 +1,18 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { X, ShieldCheck, PenTool, Type, Eraser, Check, AlertTriangle, Hash } from 'lucide-react';
+import { X, ShieldCheck, PenTool, Type, Eraser, Check, AlertTriangle, Hash, CheckCircle2 } from 'lucide-react';
 import { plansApi } from '../../api/plans';
+import { signaturesApi } from '../../api/signatures';
+import { useAuth } from '../../context/AuthContext';
 
 export default function PlanSignatureDialog({ isOpen, onClose, plan, onSigned }) {
   if (!isOpen || !plan) return null;
 
+  const { user } = useAuth();
   const currentVersion = plan.current_version;
   const canvasRef = useRef(null);
   const [isDrawing, setIsDrawing] = useState(false);
-  const [sigMethod, setSigMethod] = useState('DRAW'); // 'DRAW' | 'TYPE'
+  const [sigMethod, setSigMethod] = useState('DRAW'); // 'DRAW' | 'TYPE' | 'SAVED'
+  const [savedSig, setSavedSig] = useState(null);
   const [signerName, setSignerName] = useState('');
   const [signerRole, setSignerRole] = useState('Primary Caregiver');
   const [signerType, setSignerType] = useState('PARENT');
@@ -19,6 +23,19 @@ export default function PlanSignatureDialog({ isOpen, onClose, plan, onSigned })
   const [hasDrawn, setHasDrawn] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    signaturesApi
+      .getMySignature()
+      .then((data) => {
+        if (active) setSavedSig(data);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
 
   // Initialize canvas
   useEffect(() => {
@@ -76,7 +93,13 @@ export default function PlanSignatureDialog({ isOpen, onClose, plan, onSigned })
     let sigData = null;
     let sigImg = null;
 
-    if (sigMethod === 'DRAW') {
+    if (sigMethod === 'SAVED') {
+      if (!savedSig?.can_use_saved || !savedSig?.approved_data_url) {
+        setError('No approved saved signature is available on your profile.');
+        return;
+      }
+      sigImg = savedSig.approved_data_url;
+    } else if (sigMethod === 'DRAW') {
       if (!hasDrawn) {
         setError('Please draw your signature on the pad.');
         return;
@@ -101,7 +124,7 @@ export default function PlanSignatureDialog({ isOpen, onClose, plan, onSigned })
         signer_role: signerRole,
         signature_data: sigData,
         signature_image_url: sigImg,
-        method: sigMethod === 'DRAW' ? 'CANVAS_DRAW' : 'TYPED_ATTESTATION',
+        method: sigMethod === 'DRAW' || sigMethod === 'SAVED' ? 'CANVAS_DRAW' : 'TYPED_ATTESTATION',
         attestation_text: attestationText.trim(),
       };
 
@@ -218,11 +241,27 @@ export default function PlanSignatureDialog({ isOpen, onClose, plan, onSigned })
             </div>
           </div>
 
-          {/* Method Selector: Draw vs Type */}
+          {/* Method Selector: Draw vs Type vs Saved */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-medium text-foreground">Signature Capture Method</label>
               <div className="flex rounded-lg border border-border overflow-hidden">
+                {savedSig?.can_use_saved && savedSig?.approved_data_url && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSigMethod('SAVED');
+                      if (!signerName.trim() && (user?.full_name || user?.display_name)) {
+                        setSignerName(user.full_name || user.display_name);
+                      }
+                    }}
+                    className={`px-3 py-1 text-xs font-medium flex items-center gap-1.5 transition ${
+                      sigMethod === 'SAVED' ? 'bg-emerald-600 text-white' : 'bg-card text-emerald-700 hover:bg-emerald-50'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-3 h-3" /> Use Saved
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSigMethod('DRAW')}
@@ -244,7 +283,26 @@ export default function PlanSignatureDialog({ isOpen, onClose, plan, onSigned })
               </div>
             </div>
 
-            {sigMethod === 'DRAW' ? (
+            {savedSig?.status === 'PENDING' && (
+              <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1">
+                Your saved profile signature is awaiting IT Admin approval. Please sign manually below.
+              </p>
+            )}
+
+            {sigMethod === 'SAVED' && savedSig?.approved_data_url ? (
+              <div className="space-y-2">
+                <div className="border-2 border-emerald-500/40 rounded-xl bg-white p-4 flex items-center justify-center min-h-[140px]">
+                  <img
+                    src={savedSig.approved_data_url}
+                    alt="Approved saved signature"
+                    className="max-h-28 w-auto object-contain"
+                  />
+                </div>
+                <p className="text-[11px] text-emerald-700 text-center">
+                  Using your approved profile signature. Switch to Draw or Type at any time to sign manually.
+                </p>
+              </div>
+            ) : sigMethod === 'DRAW' ? (
               <div className="space-y-2">
                 <div className="relative border-2 border-dashed border-border rounded-xl bg-white overflow-hidden">
                   <canvas

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import { api } from "@/api";
 import PageHeader from "@/components/shared/PageHeader";
 import { Button } from "@/components/ui/button";
@@ -23,12 +24,25 @@ import {
   Trash2,
   Palette,
   KeyRound,
+  PenTool,
 } from "lucide-react";
 import AppearanceSettings from "@/components/settings/AppearanceSettings";
+import ProfileSignatureManager from "@/components/profile/ProfileSignatureManager";
 
 export default function Profile() {
+  const location = useLocation();
+  const [activeTab, setActiveTab] = useState(
+    () => new URLSearchParams(location.search).get("tab") || "details"
+  );
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const requestedTab = new URLSearchParams(location.search).get("tab");
+    if (requestedTab) {
+      setActiveTab(requestedTab);
+    }
+  }, [location.search]);
 
   // Profile fields state
   const [fullName, setFullName] = useState("");
@@ -437,8 +451,8 @@ export default function Profile() {
       </Card>
 
       {/* Profile Management Tabs */}
-      <Tabs defaultValue={new URLSearchParams(window.location.search).get("tab") || "details"} className="space-y-6">
-        <TabsList className="grid grid-cols-4 w-full sm:w-[560px] p-1 bg-muted/60">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+        <TabsList className="grid grid-cols-5 w-full sm:w-[680px] p-1 bg-muted/60">
           <TabsTrigger value="details" className="text-xs sm:text-sm">
             <User className="w-4 h-4 mr-1.5 hidden sm:inline" />
             Information
@@ -446,6 +460,10 @@ export default function Profile() {
           <TabsTrigger value="avatar" className="text-xs sm:text-sm">
             <Camera className="w-4 h-4 mr-1.5 hidden sm:inline" />
             Photo
+          </TabsTrigger>
+          <TabsTrigger value="signature" className="text-xs sm:text-sm">
+            <PenTool className="w-4 h-4 mr-1.5 hidden sm:inline" />
+            Signature
           </TabsTrigger>
           <TabsTrigger value="appearance" className="text-xs sm:text-sm">
             <Palette className="w-4 h-4 mr-1.5 hidden sm:inline" />
@@ -867,6 +885,11 @@ export default function Profile() {
         {/* Tab 3: Appearance & Personalization */}
         <TabsContent value="appearance">
           <AppearanceSettings />
+        </TabsContent>
+
+        {/* Tab 4: Saved Digital Signature */}
+        <TabsContent value="signature">
+          <ProfileSignatureManager />
         </TabsContent>
       </Tabs>
     </div>

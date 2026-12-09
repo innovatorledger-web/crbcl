@@ -49,6 +49,12 @@ export function getNotificationTargetRoute(notif, currentUser = null) {
   if (type === "SECURITY_NEW_DEVICE_LOGIN") {
     return "/profile";
   }
+  if (type === "SIGNATURE_APPROVAL_REQUEST") {
+    return "/notifications?tab=signatures";
+  }
+  if (type === "SIGNATURE_APPROVED" || type === "SIGNATURE_DECLINED") {
+    return "/profile?tab=signature";
+  }
   if (entityType === "post_majority_report" || type.startsWith("POST_MAJORITY_")) {
     return entityId ? `/post-majority/monthly-reports?reportId=${entityId}` : "/post-majority/monthly-reports";
   }

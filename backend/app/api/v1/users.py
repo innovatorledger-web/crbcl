@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import re
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.audit.service import AuditService
 from app.auth.dependencies import get_current_user
@@ -16,7 +20,7 @@ from app.auth.security import hash_password
 from app.constants.position import POSITION_CATALOG, is_ceo_only_position
 from app.constants.role import CANONICAL_ROLES, CEO_ONLY_ROLE_KEYS, validate_canonical_role_keys
 from app.core.database import get_db
-from app.models.role import Role
+from app.models.role import Role, UserRole
 from app.models.user import User, UserPreference
 from app.models.user_invitation import UserInvitation
 from app.permissions.constants import Permissions
@@ -37,6 +41,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services.invitation_service import InvitationService
+from app.services.notification_service import NotificationService
 from app.services.user_export_service import generate_user_excel_export
 
 router = APIRouter(prefix="/users", tags=["Users"])
@@ -254,6 +259,337 @@ async def update_my_preferences(
     )
 
 
+STAFF_SIGNATURE_PREF_KEY = "staff_signature"
+MAX_SIGNATURE_DATA_URL_LEN = 750_000
+_SIGNATURE_DATA_URL_RE = re.compile(r"^data:image/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$", re.IGNORECASE)
+_SIGNATURE_AUTO_APPROVE_ROLES = {
+    "ceo",
+    "chief_executive_officer",
+    "it_admin",
+    "admin",
+    "administrator",
+    "system_admin",
+    "super_admin",
+    "system administrator",
+}
+_SIGNATURE_ADMIN_REVIEW_ROLES = {
+    "it_admin",
+    "admin",
+    "administrator",
+    "system_admin",
+    "super_admin",
+    "system administrator",
+}
+
+
+class UserSignatureSaveRequest(BaseModel):
+    data_url: str = Field(..., min_length=20)
+    method: Literal["DRAW", "UPLOAD"] = "DRAW"
+
+
+class UserSignatureDeclineRequest(BaseModel):
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class UserSignatureResponse(BaseModel):
+    has_signature: bool = False
+    status: str = "NONE"  # NONE | PENDING | APPROVED | DECLINED
+    method: str | None = None
+    data_url: str | None = None
+    approved_data_url: str | None = None
+    can_use_saved: bool = False
+    decline_reason: str | None = None
+    submitted_at: str | None = None
+    reviewed_at: str | None = None
+    reviewed_by_name: str | None = None
+    requires_admin_approval: bool = True
+
+
+class PendingSignatureItemResponse(BaseModel):
+    user_id: uuid.UUID
+    full_name: str
+    email: str
+    department: str | None = None
+    position: str | None = None
+    roles: list[str] = Field(default_factory=list)
+    status: str
+    method: str | None = None
+    data_url: str
+    decline_reason: str | None = None
+    submitted_at: str | None = None
+    reviewed_at: str | None = None
+    reviewed_by_name: str | None = None
+
+
+def _user_effective_signature_roles(user: User) -> set[str]:
+    keys: set[str] = set()
+    for ur in getattr(user, "roles", None) or []:
+        if ur.role and getattr(ur.role, "is_active", True):
+            if getattr(ur.role, "key", None):
+                keys.add(str(ur.role.key).lower().strip())
+            if getattr(ur.role, "name", None):
+                keys.add(str(ur.role.name).lower().strip())
+    if getattr(user, "is_verified", False) and (
+        user.email == "admin@crbcl.ca" or getattr(user, "is_system", False)
+    ):
+        keys.add("it_admin")
+    return keys
+
+
+def _is_signature_auto_approved(user: User) -> bool:
+    return bool(_user_effective_signature_roles(user) & _SIGNATURE_AUTO_APPROVE_ROLES)
+
+
+def _is_signature_reviewer(user: User) -> bool:
+    return bool(_user_effective_signature_roles(user) & _SIGNATURE_ADMIN_REVIEW_ROLES)
+
+
+def _require_signature_reviewer(user: User) -> None:
+    if not _is_signature_reviewer(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "error": {
+                    "code": "SIGNATURE_REVIEW_ADMIN_ONLY",
+                    "message": "Only IT Administrators can review, approve, or decline staff signatures.",
+                }
+            },
+        )
+
+
+def _parse_signature_pref(pref: UserPreference | None) -> dict:
+    if not pref or not pref.value:
+        return {}
+    try:
+        parsed = json.loads(pref.value)
+        return parsed if isinstance(parsed, dict) else {}
+    except Exception:
+        return {}
+
+
+def _build_signature_response(data: dict, user: User) -> UserSignatureResponse:
+    status_val = str(data.get("status") or "NONE").upper()
+    data_url = data.get("data_url")
+    approved_url = data.get("approved_data_url")
+    if status_val == "APPROVED" and not approved_url and data_url:
+        approved_url = data_url
+    can_use_saved = bool(status_val == "APPROVED" and approved_url)
+    return UserSignatureResponse(
+        has_signature=bool(data_url),
+        status=status_val if data_url else "NONE",
+        method=data.get("method"),
+        data_url=data_url,
+        approved_data_url=approved_url if status_val == "APPROVED" else None,
+        can_use_saved=can_use_saved,
+        decline_reason=data.get("decline_reason"),
+        submitted_at=data.get("submitted_at"),
+        reviewed_at=data.get("reviewed_at"),
+        reviewed_by_name=data.get("reviewed_by_name"),
+        requires_admin_approval=not _is_signature_auto_approved(user),
+    )
+
+
+async def _get_signature_pref_row(db: AsyncSession, user_id: uuid.UUID) -> UserPreference | None:
+    res = await db.execute(
+        select(UserPreference).where(
+            UserPreference.user_id == user_id,
+            UserPreference.key == STAFF_SIGNATURE_PREF_KEY,
+        )
+    )
+    return res.scalars().first()
+
+
+async def _find_signature_reviewers(db: AsyncSession, exclude_user_id: uuid.UUID | None = None) -> list[User]:
+    res = await db.execute(
+        select(User)
+        .options(selectinload(User.roles).selectinload(UserRole.role))
+        .where(User.is_active.is_(True), User.deleted_at.is_(None))
+    )
+    users = res.scalars().all()
+    return [u for u in users if _is_signature_reviewer(u) and u.id != exclude_user_id]
+
+
+@router.get("/me/signature", response_model=UserSignatureResponse)
+async def get_my_signature(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Get the authenticated user's saved profile signature and its approval status."""
+    pref = await _get_signature_pref_row(db, current_user.id)
+    data = _parse_signature_pref(pref)
+    return _build_signature_response(data, current_user)
+
+
+@router.put("/me/signature", response_model=UserSignatureResponse)
+async def save_my_signature(
+    payload: UserSignatureSaveRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create or update the authenticated user's saved signature.
+
+    CEO and IT Admin signatures are approved immediately; all other staff signatures
+    enter PENDING status until reviewed and approved by an IT Administrator.
+    """
+    cleaned_data_url = payload.data_url.strip()
+    if len(cleaned_data_url) > MAX_SIGNATURE_DATA_URL_LEN:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": {
+                    "code": "SIGNATURE_TOO_LARGE",
+                    "message": "Signature image is too large. Please upload a smaller PNG or JPG image.",
+                }
+            },
+        )
+    if not _SIGNATURE_DATA_URL_RE.match(cleaned_data_url):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={
+                "error": {
+                    "code": "INVALID_SIGNATURE_IMAGE",
+                    "message": "Signature must be a valid base64 PNG, JPEG, or WebP image.",
+                }
+            },
+        )
+
+    now_iso = datetime.now(UTC).isoformat()
+    actor_name = current_user.full_name or current_user.display_name or current_user.email
+    auto_approved = _is_signature_auto_approved(current_user)
+
+    if auto_approved:
+        sig_payload = {
+            "status": "APPROVED",
+            "method": payload.method,
+            "data_url": cleaned_data_url,
+            "approved_data_url": cleaned_data_url,
+            "decline_reason": None,
+            "submitted_at": now_iso,
+            "reviewed_at": now_iso,
+            "reviewed_by_id": str(current_user.id),
+            "reviewed_by_name": actor_name,
+        }
+    else:
+        sig_payload = {
+            "status": "PENDING",
+            "method": payload.method,
+            "data_url": cleaned_data_url,
+            "approved_data_url": None,
+            "decline_reason": None,
+            "submitted_at": now_iso,
+            "reviewed_at": None,
+            "reviewed_by_id": None,
+            "reviewed_by_name": None,
+        }
+
+    pref = await _get_signature_pref_row(db, current_user.id)
+    serialized = json.dumps(sig_payload)
+    if pref:
+        pref.value = serialized
+    else:
+        pref = UserPreference(
+            user_id=current_user.id,
+            key=STAFF_SIGNATURE_PREF_KEY,
+            value=serialized,
+        )
+        db.add(pref)
+
+    if not auto_approved:
+        reviewers = await _find_signature_reviewers(db, exclude_user_id=current_user.id)
+        notif_service = NotificationService(db)
+        method_label = "uploaded" if payload.method == "UPLOAD" else "drawn"
+        for admin_user in reviewers:
+            await notif_service.notify_user(
+                recipient_id=admin_user.id,
+                event_type="SIGNATURE_APPROVAL_REQUEST",
+                title=f"Signature Approval Required: {actor_name}",
+                message=f"{actor_name} ({current_user.email}) submitted a {method_label} profile signature awaiting your preview and approval.",
+                related_entity_type="user_signature",
+                related_entity_id=current_user.id,
+                priority="HIGH",
+            )
+
+    audit_service = AuditService(db)
+    await audit_service.log_event(
+        event_type="USER_SIGNATURE_APPROVED" if auto_approved else "USER_SIGNATURE_SUBMITTED",
+        user_id=current_user.id,
+        entity_type="user_signature",
+        entity_id=current_user.id,
+        after_data={"status": sig_payload["status"], "method": payload.method, "auto_approved": auto_approved},
+        ip_address=request.client.host if request.client else None,
+    )
+
+    await db.commit()
+    return _build_signature_response(sig_payload, current_user)
+
+
+@router.delete("/me/signature", status_code=status.HTTP_200_OK)
+async def delete_my_signature(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Remove the authenticated user's saved profile signature."""
+    pref = await _get_signature_pref_row(db, current_user.id)
+    if pref:
+        await db.delete(pref)
+        audit_service = AuditService(db)
+        await audit_service.log_event(
+            event_type="USER_SIGNATURE_DELETED",
+            user_id=current_user.id,
+            entity_type="user_signature",
+            entity_id=current_user.id,
+            ip_address=request.client.host if request.client else None,
+        )
+        await db.commit()
+    return {"deleted": True}
+
+
+@router.get("/signatures/pending", response_model=list[PendingSignatureItemResponse])
+async def list_pending_signatures(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """List all staff signatures awaiting IT Administrator approval."""
+    _require_signature_reviewer(current_user)
+    res = await db.execute(
+        select(UserPreference, User)
+        .join(User, User.id == UserPreference.user_id)
+        .options(selectinload(User.roles).selectinload(UserRole.role))
+        .where(
+            UserPreference.key == STAFF_SIGNATURE_PREF_KEY,
+            User.deleted_at.is_(None),
+        )
+    )
+    rows = res.all()
+    items: list[PendingSignatureItemResponse] = []
+    for pref, target_user in rows:
+        data = _parse_signature_pref(pref)
+        if str(data.get("status") or "").upper() != "PENDING" or not data.get("data_url"):
+            continue
+        role_keys = [ur.role.key for ur in (target_user.roles or []) if ur.role and ur.role.is_active]
+        items.append(
+            PendingSignatureItemResponse(
+                user_id=target_user.id,
+                full_name=target_user.full_name or target_user.display_name or target_user.email,
+                email=target_user.email,
+                department=getattr(target_user, "department", None),
+                position=getattr(target_user, "position", None),
+                roles=role_keys,
+                status="PENDING",
+                method=data.get("method"),
+                data_url=data["data_url"],
+                decline_reason=data.get("decline_reason"),
+                submitted_at=data.get("submitted_at"),
+                reviewed_at=data.get("reviewed_at"),
+                reviewed_by_name=data.get("reviewed_by_name"),
+            )
+        )
+    items.sort(key=lambda x: x.submitted_at or "", reverse=True)
+    return items
+
+
 def _reject_ceo_only_assignment(*, role_keys: list[str] | None = None, position: str | None = None) -> None:
     """Prevent non-CEO admin endpoints from provisioning or modifying CEO-only Executive Office roles/positions."""
     if role_keys and any(rk in CEO_ONLY_ROLE_KEYS for rk in role_keys):
@@ -444,6 +780,163 @@ async def approve_user(
     db.expire_all()
     refreshed = await repo.get_with_roles_and_teams(user_id)
     return _build_user_response(refreshed)
+
+
+@router.post("/{user_id}/signature/approve", response_model=PendingSignatureItemResponse)
+async def approve_user_signature(
+    user_id: uuid.UUID,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Approve a staff member's pending saved signature so they can reuse it across the platform."""
+    _require_signature_reviewer(current_user)
+    repo = UserRepository(db)
+    target_user = await repo.get_with_roles_and_teams(user_id)
+    if not target_user or target_user.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "USER_NOT_FOUND", "message": "User not found"}},
+        )
+    pref = await _get_signature_pref_row(db, user_id)
+    data = _parse_signature_pref(pref)
+    if not pref or not data.get("data_url"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "SIGNATURE_NOT_FOUND", "message": "No saved signature found for this staff member."}},
+        )
+
+    now_iso = datetime.now(UTC).isoformat()
+    reviewer_name = current_user.full_name or current_user.display_name or current_user.email
+    updated = {
+        **data,
+        "status": "APPROVED",
+        "approved_data_url": data["data_url"],
+        "decline_reason": None,
+        "reviewed_at": now_iso,
+        "reviewed_by_id": str(current_user.id),
+        "reviewed_by_name": reviewer_name,
+    }
+    pref.value = json.dumps(updated)
+
+    notif_service = NotificationService(db)
+    await notif_service.notify_user(
+        recipient_id=target_user.id,
+        event_type="SIGNATURE_APPROVED",
+        title="Your Saved Signature Was Approved",
+        message=f"Your profile signature was approved by {reviewer_name}. You can now click 'Use My Saved Signature' wherever your signature is required.",
+        related_entity_type="user_signature",
+        related_entity_id=target_user.id,
+        priority="NORMAL",
+    )
+
+    audit_service = AuditService(db)
+    await audit_service.log_event(
+        event_type="USER_SIGNATURE_APPROVED",
+        user_id=current_user.id,
+        entity_type="user_signature",
+        entity_id=target_user.id,
+        after_data={"target_email": target_user.email, "reviewed_by": reviewer_name},
+        ip_address=request.client.host if request.client else None,
+    )
+
+    await db.commit()
+    role_keys = [ur.role.key for ur in (target_user.roles or []) if ur.role and ur.role.is_active]
+    return PendingSignatureItemResponse(
+        user_id=target_user.id,
+        full_name=target_user.full_name or target_user.display_name or target_user.email,
+        email=target_user.email,
+        department=getattr(target_user, "department", None),
+        position=getattr(target_user, "position", None),
+        roles=role_keys,
+        status="APPROVED",
+        method=updated.get("method"),
+        data_url=updated["data_url"],
+        decline_reason=None,
+        submitted_at=updated.get("submitted_at"),
+        reviewed_at=now_iso,
+        reviewed_by_name=reviewer_name,
+    )
+
+
+@router.post("/{user_id}/signature/decline", response_model=PendingSignatureItemResponse)
+async def decline_user_signature(
+    user_id: uuid.UUID,
+    request: Request,
+    payload: UserSignatureDeclineRequest | None = None,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Decline a staff member's pending saved signature and notify them."""
+    _require_signature_reviewer(current_user)
+    repo = UserRepository(db)
+    target_user = await repo.get_with_roles_and_teams(user_id)
+    if not target_user or target_user.is_deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "USER_NOT_FOUND", "message": "User not found"}},
+        )
+    pref = await _get_signature_pref_row(db, user_id)
+    data = _parse_signature_pref(pref)
+    if not pref or not data.get("data_url"):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": {"code": "SIGNATURE_NOT_FOUND", "message": "No saved signature found for this staff member."}},
+        )
+
+    now_iso = datetime.now(UTC).isoformat()
+    reviewer_name = current_user.full_name or current_user.display_name or current_user.email
+    clean_reason = payload.reason.strip() if payload and payload.reason else None
+    updated = {
+        **data,
+        "status": "DECLINED",
+        "approved_data_url": None,
+        "decline_reason": clean_reason,
+        "reviewed_at": now_iso,
+        "reviewed_by_id": str(current_user.id),
+        "reviewed_by_name": reviewer_name,
+    }
+    pref.value = json.dumps(updated)
+
+    reason_suffix = f" Reason: {clean_reason}" if clean_reason else " Please upload or draw a clearer signature in your Profile."
+    notif_service = NotificationService(db)
+    await notif_service.notify_user(
+        recipient_id=target_user.id,
+        event_type="SIGNATURE_DECLINED",
+        title="Your Saved Signature Was Declined",
+        message=f"Your profile signature was declined by {reviewer_name}.{reason_suffix}",
+        related_entity_type="user_signature",
+        related_entity_id=target_user.id,
+        priority="HIGH",
+    )
+
+    audit_service = AuditService(db)
+    await audit_service.log_event(
+        event_type="USER_SIGNATURE_DECLINED",
+        user_id=current_user.id,
+        entity_type="user_signature",
+        entity_id=target_user.id,
+        after_data={"target_email": target_user.email, "reviewed_by": reviewer_name, "reason": clean_reason},
+        ip_address=request.client.host if request.client else None,
+    )
+
+    await db.commit()
+    role_keys = [ur.role.key for ur in (target_user.roles or []) if ur.role and ur.role.is_active]
+    return PendingSignatureItemResponse(
+        user_id=target_user.id,
+        full_name=target_user.full_name or target_user.display_name or target_user.email,
+        email=target_user.email,
+        department=getattr(target_user, "department", None),
+        position=getattr(target_user, "position", None),
+        roles=role_keys,
+        status="DECLINED",
+        method=updated.get("method"),
+        data_url=updated["data_url"],
+        decline_reason=clean_reason,
+        submitted_at=updated.get("submitted_at"),
+        reviewed_at=now_iso,
+        reviewed_by_name=reviewer_name,
+    )
 
 
 @router.post("", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
