@@ -419,7 +419,7 @@ export function IntakeSignaturePad({ value, onChange, allowSavedSignature = fals
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
         {allowSavedSignature && savedSig?.status === "PENDING" && (
-          <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 font-medium">
+          <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800 font-medium">
             Pending Approval
           </span>
         )}
@@ -430,7 +430,7 @@ export function IntakeSignaturePad({ value, onChange, allowSavedSignature = fals
             size="sm"
             disabled={loadingSaved}
             onClick={handleUseSaved}
-            className="h-7 px-2.5 text-xs border-emerald-500/40 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 gap-1"
+            className="h-7 px-2.5 text-xs border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 gap-1"
           >
             {loadingSaved ? (
               <Loader2 className="w-3 h-3 animate-spin" />
@@ -685,11 +685,11 @@ export default function CrbclIntakeFormBody({
   const reqMark = required ? <span className="text-destructive">*</span> : null;
 
   return (
-    <div className="intake-light-surface space-y-6 text-[#1A1512]">
+    <div className="space-y-6 text-foreground">
       {/* 1. Family Information */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Family Information</CardTitle>
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">Family Information</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
           <p className="text-xs text-muted-foreground leading-relaxed">
@@ -720,9 +720,9 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 2. Your Information */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Your Information</CardTitle>
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">Your Information</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
           <div className="space-y-2">
@@ -999,9 +999,9 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 3. Children */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Children</CardTitle>
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">Children</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
           <p className="text-xs text-muted-foreground">
@@ -1072,9 +1072,9 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 4. Other Family Members */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Other Family Members</CardTitle>
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">Other Family Members</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
           <p className="text-xs text-muted-foreground">
@@ -1134,9 +1134,9 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 5. Referral Information */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Referral Information</CardTitle>
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">Referral Information</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 pt-4">
           <Label className="text-sm font-medium block">
@@ -1168,9 +1168,9 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 6. History */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">History</CardTitle>
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">History</CardTitle>
         </CardHeader>
         <CardContent className="space-y-3 pt-4">
           <p className="text-xs text-muted-foreground leading-relaxed">
@@ -1190,9 +1190,9 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 7. Services */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Services</CardTitle>
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">Services</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 pt-4">
           <div className="space-y-2">
@@ -1233,9 +1233,9 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 8. Professionals or Organizations Involved */}
-      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">
+      <Card className="border border-border bg-card shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-border">
+          <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">
             Professionals or Organizations Involved
           </CardTitle>
         </CardHeader>
@@ -1271,9 +1271,9 @@ export default function CrbclIntakeFormBody({
 
       {/* 9. Consent & Authorization */}
       {!hideConsentAndSignature && (
-        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-            <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Consent &amp; Authorization</CardTitle>
+        <Card className="border border-border bg-card shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-border">
+            <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">Consent &amp; Authorization</CardTitle>
           </CardHeader>
           <CardContent className="space-y-5 pt-4">
             <div className="space-y-3">
@@ -1301,10 +1301,10 @@ export default function CrbclIntakeFormBody({
             {applicantSignatureReadOnlyUrl && (
               <div className="space-y-2 pt-2 border-t">
                 <Label className="text-sm font-semibold flex items-center gap-1.5">
-                  <PenTool className="w-4 h-4 text-[#7A1C1C]" />
+                  <PenTool className="w-4 h-4 text-primary" />
                   <span>Applicant Signature (Submitted)</span>
                 </Label>
-                <div className="rounded-xl border border-[#E8E0DA] bg-white p-3 inline-flex">
+                <div className="rounded-xl border border-border bg-white p-3 inline-flex">
                   <img
                     src={applicantSignatureReadOnlyUrl}
                     alt="Applicant Signature"
@@ -1317,7 +1317,7 @@ export default function CrbclIntakeFormBody({
             {onStaffSignatureChange ? (
               <div className="space-y-2.5 pt-2 border-t">
                 <Label className="text-sm font-semibold flex items-center gap-1.5">
-                  <PenTool className="w-4 h-4 text-[#7A1C1C]" />
+                  <PenTool className="w-4 h-4 text-primary" />
                   <span>
                     Intake Staff Signature
                     {requireStaffSignature && <span className="text-destructive">*</span>}

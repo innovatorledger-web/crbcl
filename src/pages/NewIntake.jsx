@@ -617,15 +617,15 @@ export default function NewIntake() {
   if (loadingSubmission) {
     return (
       <div className="min-h-[60vh] flex items-center justify-center">
-        <Loader2 className="w-8 h-8 animate-spin text-[#7A1C1C]" />
+        <Loader2 className="w-8 h-8 animate-spin text-primary" />
       </div>
     );
   }
 
   const initialPrioritySection = (
-    <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-      <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-        <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">
+    <Card className="border border-border bg-card shadow-sm rounded-xl">
+      <CardHeader className="pb-3 border-b border-border">
+        <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">
           Initial Priority <span className="text-destructive">*</span>
         </CardTitle>
       </CardHeader>
@@ -664,10 +664,10 @@ export default function NewIntake() {
   );
 
   return (
-    <div className="intake-light-surface min-h-screen bg-[#FAF8F5] text-[#1A1512] py-6 px-3 sm:px-6 pb-16">
+    <div className="min-h-screen bg-background text-foreground py-6 px-3 sm:px-6 pb-16">
       <div className="max-w-4xl mx-auto">
-        <div className="bg-white rounded-xl border border-[#E8E0DA] shadow-sm p-5 sm:p-8 space-y-6">
-          <div className="border-b border-[#EFEAE6] pb-4 flex items-start gap-3">
+        <div className="bg-card rounded-xl border border-border shadow-sm p-5 sm:p-8 space-y-6">
+          <div className="border-b border-border pb-4 flex items-start gap-3">
             <Button
               type="button"
               variant="ghost"
@@ -679,7 +679,7 @@ export default function NewIntake() {
             </Button>
             <div>
               <div className="flex flex-wrap items-center gap-2 mb-1">
-                <Badge variant="outline" className="text-xs bg-[#7A1C1C]/10 text-[#7A1C1C] border-[#7A1C1C]/20">
+                <Badge variant="outline" className="text-xs bg-primary/10 text-primary border-primary/20">
                   {submissionId
                     ? "Update Submitted Intake Form"
                     : isReferral
@@ -707,10 +707,10 @@ export default function NewIntake() {
 
           <form onSubmit={handleSubmit} className="space-y-6">
             {/* Section 1: Referral Channel & Details */}
-            <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-              <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
-                  <Inbox className="w-4 h-4 text-[#7A1C1C]" />
+            <Card className="border border-border bg-card shadow-sm rounded-xl">
+              <CardHeader className="pb-3 border-b border-border">
+                <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5 flex items-center gap-2">
+                  <Inbox className="w-4 h-4 text-primary" />
                   <span>1. Intake Reception & Origin</span>
                 </CardTitle>
               </CardHeader>
@@ -846,14 +846,14 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 2: Confidential Reporter */}
-        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-            <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center justify-between">
+        <Card className="border border-border bg-card shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-border">
+            <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-amber-600" />
                 <span>2. Confidential Reporter Information</span>
               </div>
-              <Badge variant="outline" className="text-xs bg-amber-100 text-amber-900 border-amber-300">
+              <Badge variant="outline" className="text-xs bg-amber-100 text-amber-900 border-amber-300 dark:bg-amber-950/50 dark:text-amber-200 dark:border-amber-800">
                 Protected by Privacy Rules
               </Badge>
             </CardTitle>
@@ -987,12 +987,12 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 3: Involved Persons */}
-        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+        <Card className="border border-border bg-card shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-border">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#7A1C1C]" />
+                <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-primary" />
                   <span>3. Involved Individuals & Family Members</span>
                 </CardTitle>
                 <CardDescription className="text-xs pl-3.5">
@@ -1274,11 +1274,11 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 4: Structured Concerns */}
-        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+        <Card className="border border-border bg-card shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-border">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
+                <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-500" />
                   <span>4. Structured Screening Concerns</span>
                 </CardTitle>
@@ -1383,12 +1383,12 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 5: Specific Incident Details (Optional) */}
-        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+        <Card className="border border-border bg-card shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-border">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-[#7A1C1C]" />
+                <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5 flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-primary" />
                   <span>5. Specific Incident Details (Optional)</span>
                 </CardTitle>
                 <CardDescription className="text-xs pl-3.5">
@@ -1498,10 +1498,10 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 6: Narrative Summary */}
-        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
-          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
-            <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
-              <FileText className="w-4 h-4 text-[#7A1C1C]" />
+        <Card className="border border-border bg-card shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-border">
+            <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-primary" />
               <span>6. Incident Narrative & Initial Summary *</span>
             </CardTitle>
           </CardHeader>
@@ -1518,8 +1518,8 @@ export default function NewIntake() {
 
         {/* Section 7: CRBCL Family & Service Intake Questions */}
         <div className="pt-2 space-y-4">
-          <div className="border-b border-[#EFEAE6] pb-2">
-            <h2 className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">
+          <div className="border-b border-border pb-2">
+            <h2 className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">
               7. Family Information, Services &amp; Authorization
             </h2>
           </div>
@@ -1537,7 +1537,7 @@ export default function NewIntake() {
         </div>
 
         {/* Action Bar */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EFEAE6]">
+        <div className="flex items-center justify-end gap-3 pt-4 border-t border-border">
           <Button
             type="button"
             variant="outline"
@@ -1548,7 +1548,7 @@ export default function NewIntake() {
           <Button
             type="submit"
             disabled={submitting}
-            className="min-w-[170px] bg-[#7A1C1C] hover:bg-[#611515] text-white"
+            className="min-w-[170px] bg-primary hover:bg-primary/90 text-primary-foreground"
           >
             {submitting
               ? "Saving..."
