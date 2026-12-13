@@ -9,6 +9,11 @@ const ADMIN_TOKEN_KEY = 'crbcl_admin_access_token';
 const ADMIN_REFRESH_KEY = 'crbcl_admin_refresh_token';
 const ADMIN_USER_KEY = 'crbcl_admin_current_user';
 
+// Tab-scoped handoff storage when Admin clicks "Staff Platform" inside the same tab
+const TAB_STAFF_TOKEN_KEY = 'crbcl_admin_tab_staff_token';
+const TAB_STAFF_REFRESH_KEY = 'crbcl_admin_tab_staff_refresh';
+const TAB_STAFF_USER_KEY = 'crbcl_admin_tab_staff_user';
+
 const isAdminPortalPath = (pathname) => {
   const path =
     pathname ??
@@ -16,20 +21,37 @@ const isAdminPortalPath = (pathname) => {
   return typeof path === 'string' && (path === '/admin' || path.startsWith('/admin/'));
 };
 
-const getPortalKeys = (pathname) =>
-  isAdminPortalPath(pathname)
+const hasTabStaffHandoff = (pathname) =>
+  typeof sessionStorage !== 'undefined' &&
+  !isAdminPortalPath(pathname) &&
+  Boolean(sessionStorage.getItem(TAB_STAFF_TOKEN_KEY));
+
+const getPortalKeys = (pathname) => {
+  if (hasTabStaffHandoff(pathname)) {
+    return {
+      tokenKey: TAB_STAFF_TOKEN_KEY,
+      refreshKey: TAB_STAFF_REFRESH_KEY,
+      userKey: TAB_STAFF_USER_KEY,
+      scope: 'tab_staff',
+      storage: 'session',
+    };
+  }
+  return isAdminPortalPath(pathname)
     ? {
         tokenKey: ADMIN_TOKEN_KEY,
         refreshKey: ADMIN_REFRESH_KEY,
         userKey: ADMIN_USER_KEY,
         scope: 'admin',
+        storage: 'local',
       }
     : {
         tokenKey: TOKEN_KEY,
         refreshKey: REFRESH_KEY,
         userKey: USER_KEY,
         scope: 'staff',
+        storage: 'local',
       };
+};
 
 export const isItAdminAccount = (user) => {
   if (!user) return false;
@@ -414,6 +436,27 @@ class AuthService {
     return getPortalKeys(pathname);
   }
 
+  _getBackingStorage(keys) {
+    if (keys?.storage === 'session' && typeof sessionStorage !== 'undefined') {
+      return sessionStorage;
+    }
+    return typeof localStorage !== 'undefined' ? localStorage : null;
+  }
+
+  handoffAdminToStaffPlatform() {
+    if (typeof localStorage !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      const adminToken = localStorage.getItem(ADMIN_TOKEN_KEY) || localStorage.getItem(TOKEN_KEY);
+      const adminRefresh = localStorage.getItem(ADMIN_REFRESH_KEY) || localStorage.getItem(REFRESH_KEY);
+      const adminUserStr = localStorage.getItem(ADMIN_USER_KEY) || localStorage.getItem(USER_KEY);
+      if (adminToken) sessionStorage.setItem(TAB_STAFF_TOKEN_KEY, adminToken);
+      if (adminRefresh) sessionStorage.setItem(TAB_STAFF_REFRESH_KEY, adminRefresh);
+      if (adminUserStr) sessionStorage.setItem(TAB_STAFF_USER_KEY, adminUserStr);
+    }
+    if (typeof window !== 'undefined') {
+      window.location.href = '/';
+    }
+  }
+
   ensurePortalIsolation() {
     if (typeof localStorage === 'undefined') return;
     try {
@@ -443,31 +486,45 @@ class AuthService {
 
   getStoredUser(pathname) {
     this.ensurePortalIsolation();
-    const { userKey } = this.getActiveKeys(pathname);
-    return StorageManager.get(userKey, null);
+    const activeKeys = this.getActiveKeys(pathname);
+    const store = this._getBackingStorage(activeKeys);
+    if (!store) return null;
+    try {
+      const raw = store.getItem(activeKeys.userKey);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   }
 
   setStoredUser(user, pathname) {
-    const { userKey } = this.getActiveKeys(pathname);
-    if (user) {
-      StorageManager.set(userKey, user);
-    } else {
-      StorageManager.remove(userKey);
-    }
+    const activeKeys = this.getActiveKeys(pathname);
+    const store = this._getBackingStorage(activeKeys);
+    if (!store) return;
+    try {
+      if (user) {
+        store.setItem(activeKeys.userKey, JSON.stringify(user));
+      } else {
+        store.removeItem(activeKeys.userKey);
+      }
+    } catch {}
   }
 
   getToken(pathname) {
     this.ensurePortalIsolation();
-    const { tokenKey } = this.getActiveKeys(pathname);
-    return localStorage.getItem(tokenKey) || config.token || null;
+    const activeKeys = this.getActiveKeys(pathname);
+    const store = this._getBackingStorage(activeKeys);
+    return (store ? store.getItem(activeKeys.tokenKey) : null) || config.token || null;
   }
 
   setToken(token, pathname) {
-    const { tokenKey } = this.getActiveKeys(pathname);
+    const activeKeys = this.getActiveKeys(pathname);
+    const store = this._getBackingStorage(activeKeys);
+    if (!store) return;
     if (token) {
-      localStorage.setItem(tokenKey, token);
+      store.setItem(activeKeys.tokenKey, token);
     } else {
-      localStorage.removeItem(tokenKey);
+      store.removeItem(activeKeys.tokenKey);
     }
   }
 
@@ -478,11 +535,12 @@ class AuthService {
   async me() {
     this.ensurePortalIsolation();
     const activeKeys = this.getActiveKeys();
+    const store = this._getBackingStorage(activeKeys);
     try {
       const res = await this.apiClient.fetch('/api/v1/auth/me');
       if (res.ok) {
         const user = await res.json();
-        // Prevent an IT Admin token from ever authenticating the Staff Platform
+        // Prevent a plain IT Admin token in localStorage from bleeding into new Staff tabs
         if (activeKeys.scope === 'staff' && isItAdminAccount(user)) {
           if (typeof localStorage !== 'undefined') {
             const strayToken = localStorage.getItem(TOKEN_KEY);
@@ -502,12 +560,14 @@ class AuthService {
           }
           return null;
         }
-        StorageManager.set(activeKeys.userKey, user);
+        this.setStoredUser(user);
         return user;
       } else if (res.status === 401 || res.status === 403) {
         this.setToken(null);
-        if (typeof localStorage !== 'undefined') localStorage.removeItem(activeKeys.refreshKey);
-        StorageManager.remove(activeKeys.userKey);
+        if (store) {
+          store.removeItem(activeKeys.refreshKey);
+          store.removeItem(activeKeys.userKey);
+        }
         return null;
       }
     } catch (err) {
@@ -518,8 +578,7 @@ class AuthService {
     }
 
     if (config.enableDemoData) {
-      const savedUser = StorageManager.get(activeKeys.userKey, INITIAL_USERS[0]);
-      return savedUser;
+      return this.getStoredUser() || INITIAL_USERS[0];
     }
     return null;
   }
@@ -829,9 +888,9 @@ class AuthService {
 
   async refreshToken() {
     try {
-      const { refreshKey } = this.getActiveKeys();
-      const savedRefreshToken =
-        typeof localStorage !== 'undefined' ? localStorage.getItem(refreshKey) : null;
+      const activeKeys = this.getActiveKeys();
+      const store = this._getBackingStorage(activeKeys);
+      const savedRefreshToken = store ? store.getItem(activeKeys.refreshKey) : null;
       if (!savedRefreshToken) {
         return null;
       }
@@ -849,8 +908,8 @@ class AuthService {
         const data = await res.json();
         if (data.access_token) {
           this.setToken(data.access_token);
-          if (data.refresh_token && typeof localStorage !== 'undefined') {
-            localStorage.setItem(refreshKey, data.refresh_token);
+          if (data.refresh_token && store) {
+            store.setItem(activeKeys.refreshKey, data.refresh_token);
           }
           return data.access_token;
         }
@@ -863,14 +922,14 @@ class AuthService {
 
   logout(redirectUrl = null) {
     const activeKeys = this.getActiveKeys();
+    const store = this._getBackingStorage(activeKeys);
     let target = redirectUrl;
     if (target === null || target === undefined) {
       const isAdminPath = isAdminPortalPath();
       target = isAdminPath ? "/admin/login" : "/login";
     }
-    const refreshToken =
-      typeof localStorage !== 'undefined' ? localStorage.getItem(activeKeys.refreshKey) : null;
-    if (!config.enableDemoData) {
+    const refreshToken = store ? store.getItem(activeKeys.refreshKey) : null;
+    if (!config.enableDemoData && activeKeys.scope !== 'tab_staff') {
       const logoutUrl = this.apiClient.baseURL ? `${this.apiClient.baseURL}/api/v1/auth/logout` : '/api/v1/auth/logout';
       fetch(logoutUrl, {
         method: 'POST',
@@ -881,8 +940,10 @@ class AuthService {
       }).catch(() => {});
     }
     this.setToken(null);
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(activeKeys.refreshKey);
-    StorageManager.remove(activeKeys.userKey);
+    if (store) {
+      store.removeItem(activeKeys.refreshKey);
+      store.removeItem(activeKeys.userKey);
+    }
     if (target) {
       window.location.href = target;
     }
@@ -961,6 +1022,8 @@ export class ApiClient {
         return this.get(`/api/v1/front-desk/department-queue${queryStr}`);
       },
       getSubmission: (id) => this.get(`/api/v1/front-desk/submissions/${id}`),
+      submitPublicIntake: (data) => this.post('/api/v1/front-desk/public-intake', data),
+      updateSubmission: (id, data) => this.patch(`/api/v1/front-desk/submissions/${id}`, data),
       createManual: (data) => this.post('/api/v1/front-desk/submissions/manual', data),
       reviewSubmission: (id, data) => this.patch(`/api/v1/front-desk/submissions/${id}/review`, data),
       routeSubmission: (id, data) => this.post(`/api/v1/front-desk/submissions/${id}/route`, data),

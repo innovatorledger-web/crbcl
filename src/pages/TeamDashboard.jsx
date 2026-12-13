@@ -52,7 +52,7 @@ const TEAM_FOCUS = {
   21: { programs: true, appointments: true, clients: true, label: "Cultural programming & language preservation" },
   22: { cases: true, clients: true, programs: true, appointments: true, label: "Young adult transition & aftercare" },
   23: { operations: true, label: "Office Coordination & Facilities Operations" },
-  24: { front_desk: true, label: "Front Desk & Public Intake Reception" },
+  24: { front_desk: true, label: "Intake / Contact Us Staff" },
   25: { cases: true, documents: true, label: "Policy governance, data quality & compliance" },
 };
 
@@ -64,14 +64,7 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
   const team = TEAMS.find(t => t.id === teamId);
   const focus = TEAM_FOCUS[teamId] || {};
 
-  const getStoredUser = () => {
-    try {
-      const s = localStorage.getItem("crbcl_current_user");
-      return s ? JSON.parse(s) : null;
-    } catch {
-      return null;
-    }
-  };
+  const getStoredUser = () => api.auth.getStoredUser();
 
   const [data, setData] = useState({ cases: [], clients: [], families: [], programs: [], funding: [], donations: [], employees: [], incidents: [], appointments: [], documents: [] });
   const [loading, setLoading] = useState(true);

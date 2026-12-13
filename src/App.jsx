@@ -107,6 +107,7 @@ const NursingDashboard = lazy(() => import('@/pages/NursingDashboard'));
 const TherapyDashboard = lazy(() => import('@/pages/TherapyDashboard'));
 const GenogramStudio = lazy(() => import('@/pages/GenogramStudio'));
 const PostMajorityMonthlyReports = lazy(() => import('@/pages/PostMajorityMonthlyReports'));
+const PublicIntakeForm = lazy(() => import('@/pages/PublicIntakeForm'));
 
 
 
@@ -149,7 +150,13 @@ const AuthenticatedApp = () => {
     );
   }
 
-  if (authError) {
+  const isPublicPath =
+    typeof window !== 'undefined' &&
+    ['/login', '/admin/login', '/register', '/forgot-password', '/reset-password', '/accept-invite', '/crbcl-intake-form'].includes(
+      window.location.pathname
+    );
+
+  if (authError && !isPublicPath) {
     if (authError.type === 'user_not_registered') {
       return <UserNotRegisteredError />;
     } else if (authError.type === 'auth_required') {
@@ -174,6 +181,7 @@ const AuthenticatedApp = () => {
         <Route path="/forgot-password" element={<ForgotPassword />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="/accept-invite" element={<AcceptInvite />} />
+        <Route path="/crbcl-intake-form" element={<PublicIntakeForm />} />
 
         {/* Dedicated Admin Portal Routes (Exclusively for IT Admins / System Admins) */}
         <Route element={<AdminProtectedRoute />}>
@@ -204,6 +212,7 @@ const AuthenticatedApp = () => {
             <Route path="/hr" element={<HRDashboard />} />
             <Route path="/terminology" element={<AdminTerminology />} />
             <Route path="/front-desk" element={<FrontDeskDashboard />} />
+            <Route path="/intake-contact-us" element={<FrontDeskDashboard />} />
             <Route path="/office-coordinator" element={<OfficeCoordinator />} />
             <Route path="/navigator" element={<NavigatorDashboard />} />
             <Route path="/intake" element={<IntakeList />} />

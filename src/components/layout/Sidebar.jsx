@@ -15,14 +15,7 @@ import crbclLogoDark from "@/assets/crbcl-logo-dark.png";
 
 
 
-const getStoredUser = () => {
-  try {
-    const s = localStorage.getItem("crbcl_current_user");
-    return s ? JSON.parse(s) : null;
-  } catch {
-    return null;
-  }
-};
+const getStoredUser = () => api.auth.getStoredUser();
 
 const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userMeta = {}) => {
   const normalizedRoles = (Array.isArray(userRoles) ? userRoles : [userRoles])
@@ -98,6 +91,9 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userM
       { label: "Intake Form", icon: Inbox, path: "/intake/new" },
       { label: "Intake & Referrals", icon: FileText, path: "/intake" },
     );
+  }
+  if (isItAdmin || isExecutive || isCEO || isDirector || isFrontDesk || hasPublicIntakeRead) {
+    items.push({ label: "Intake / Contact Us", icon: ConciergeBell, path: "/intake-contact-us" });
   }
 
   items.push(

@@ -36,9 +36,15 @@ import {
   CornerUpLeft,
   History,
   Info,
+  Pencil,
+  Copy,
 } from "lucide-react";
 import { toast } from "@/components/ui/use-toast";
 import { DEPARTMENTS } from "@/constants/departments";
+import CrbclIntakeFormBody, {
+  buildCrBclIntakePayload,
+  createEmptyCrBclIntakeState,
+} from "@/components/intake/CrbclIntakeFormBody";
 
 const STATUS_TABS = [
   { key: "RECEIVED", label: "New (Received)" },
@@ -117,6 +123,22 @@ export default function FrontDeskDashboard() {
   const [manualSummary, setManualSummary] = useState("");
   const [manualDetails, setManualDetails] = useState("");
 
+  // Update Form Modal state
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [updateIsStructuredIntake, setUpdateIsStructuredIntake] = useState(false);
+  const [updateStructuredState, setUpdateStructuredState] = useState(() => createEmptyCrBclIntakeState());
+  const [updateGenericForm, setUpdateGenericForm] = useState({
+    submitter_name: "",
+    submitter_email: "",
+    submitter_phone: "",
+    submitter_relationship: "",
+    urgency: "Medium",
+    inquiry_type: "general_inquiry",
+    summary: "",
+    details: "",
+    front_desk_notes: "",
+  });
+
   const [accessDenied, setAccessDenied] = useState(false);
 
   const fetchStats = async () => {
@@ -182,6 +204,85 @@ export default function FrontDeskDashboard() {
         description: "Failed to load submission details.",
         variant: "destructive",
       });
+    }
+  };
+
+  const handleOpenUpdateForm = async (sub) => {
+    try {
+      const fullSub = sub?.payload_raw ? sub : await api.frontDesk.getSubmission(sub.id);
+      setSelectedSubmission(fullSub);
+      const raw = fullSub?.payload_raw || {};
+      const isStructured = raw?.form_version === "crbcl_intake_v1" || Boolean(raw?.applicant);
+      setUpdateIsStructuredIntake(isStructured);
+      if (isStructured) {
+        setUpdateStructuredState(createEmptyCrBclIntakeState(raw));
+      }
+      setUpdateGenericForm({
+        submitter_name: fullSub.submitter_name || "",
+        submitter_email: fullSub.submitter_email || "",
+        submitter_phone: fullSub.submitter_phone || "",
+        submitter_relationship: fullSub.submitter_relationship || "",
+        urgency: fullSub.urgency || "Medium",
+        inquiry_type: fullSub.inquiry_type || "general_inquiry",
+        summary: fullSub.summary || "",
+        details: fullSub.details || "",
+        front_desk_notes: fullSub.front_desk_notes || "",
+      });
+      setUpdateModalOpen(true);
+    } catch (err) {
+      toast({
+        title: "Error",
+        description: err?.message || "Failed to load form for editing.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  const handleSaveUpdatedForm = async (e) => {
+    e.preventDefault();
+    if (!selectedSubmission) return;
+    setActionLoading(true);
+    try {
+      let payload = {
+        front_desk_notes: updateGenericForm.front_desk_notes || null,
+      };
+      if (updateIsStructuredIntake) {
+        const structuredPayload = buildCrBclIntakePayload(updateStructuredState);
+        // Preserve original signature if hidden in editor
+        if (!structuredPayload.signature_data_url && selectedSubmission.payload_raw?.signature_data_url) {
+          structuredPayload.signature_data_url = selectedSubmission.payload_raw.signature_data_url;
+        }
+        payload.payload_raw = structuredPayload;
+      } else {
+        payload = {
+          ...payload,
+          submitter_name: updateGenericForm.submitter_name || null,
+          submitter_email: updateGenericForm.submitter_email || null,
+          submitter_phone: updateGenericForm.submitter_phone || null,
+          submitter_relationship: updateGenericForm.submitter_relationship || null,
+          urgency: updateGenericForm.urgency || "Medium",
+          inquiry_type: updateGenericForm.inquiry_type || "general_inquiry",
+          summary: updateGenericForm.summary || "",
+          details: updateGenericForm.details || null,
+        };
+      }
+      const updated = await api.frontDesk.updateSubmission(selectedSubmission.id, payload);
+      setSelectedSubmission(updated);
+      setUpdateModalOpen(false);
+      toast({
+        title: "Form Updated",
+        description: `${updated.submission_number} has been updated.`,
+      });
+      fetchStats();
+      fetchSubmissions();
+    } catch (err) {
+      toast({
+        title: "Update Failed",
+        description: err?.message || "Could not update submitted form.",
+        variant: "destructive",
+      });
+    } finally {
+      setActionLoading(false);
     }
   };
 
@@ -368,10 +469,9 @@ export default function FrontDeskDashboard() {
             <ShieldAlert className="w-6 h-6" />
           </div>
           <div className="space-y-2">
-            <h2 className="text-xl font-bold text-foreground">Front Desk Operational Access Denied</h2>
+            <h2 className="text-xl font-bold text-foreground">Intake / Contact Us Access Denied</h2>
             <p className="text-sm text-muted-foreground max-w-md mx-auto">
-              Public triage submissions, community inquiries, and walk-in front desk queues are strictly restricted to authorized Front Desk personnel.
-              Technical administration and Board governance roles do not receive operational triage data.
+              Public triage submissions, community inquiries, and walk-in queues are strictly restricted to authorized Intake / Contact Us Staff.
             </p>
           </div>
           <Button variant="outline" onClick={() => window.location.href = "/"} className="mt-4">
@@ -393,15 +493,31 @@ export default function FrontDeskDashboard() {
             </div>
             <div>
               <h1 className="text-2xl font-bold font-heading text-foreground">
-                Front Desk & Public Intake
+                Intake / Contact Us
               </h1>
               <p className="text-sm text-muted-foreground">
-                Reception, triage, and departmental routing for community inquiries & web submissions.
+                Intake / Contact Us Staff triage, form updates, and departmental routing.
               </p>
             </div>
           </div>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              const formUrl = `${window.location.origin}/crbcl-intake-form`;
+              navigator.clipboard?.writeText(formUrl);
+              toast({
+                title: "Public Form URL Copied",
+                description: formUrl,
+              });
+            }}
+            className="flex items-center gap-1.5"
+          >
+            <Copy className="w-4 h-4" />
+            Copy Intake Form URL
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -607,7 +723,7 @@ export default function FrontDeskDashboard() {
                       {new Date(sub.received_at).toLocaleDateString()}{" "}
                       {new Date(sub.received_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
+                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                       <Button
                         size="sm"
                         variant="outline"
@@ -615,6 +731,15 @@ export default function FrontDeskDashboard() {
                         className="h-8 text-xs"
                       >
                         Inspect
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => handleOpenUpdateForm(sub)}
+                        className="h-8 text-xs gap-1"
+                      >
+                        <Pencil className="w-3 h-3" />
+                        Update Form
                       </Button>
                       <Button
                         size="sm"
@@ -700,16 +825,191 @@ export default function FrontDeskDashboard() {
                   )}
                 </div>
 
-                {/* Raw Immutable Webhook Payload */}
-                <div>
-                  <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-primary" />
-                    External Ingestion Payload (Immutable)
-                  </h4>
-                  <pre className="text-[11px] font-mono bg-muted/60 p-3 rounded-lg overflow-x-auto max-h-40 border">
-                    {JSON.stringify(selectedSubmission.payload_raw || {}, null, 2)}
-                  </pre>
-                </div>
+                {/* Submitted Form Details (Structured CRBCL Intake or Raw Payload) */}
+                {selectedSubmission.payload_raw?.form_version === "crbcl_intake_v1" ? (
+                  <div className="border rounded-xl p-4 bg-muted/20 space-y-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
+                      <h4 className="font-bold uppercase tracking-wider text-foreground">
+                        CRBCL Intake Form Details
+                      </h4>
+                      <div className="flex gap-1.5">
+                        {selectedSubmission.payload_raw.past_crbcl_supports && (
+                          <Badge variant="outline">
+                            Past Supports: {selectedSubmission.payload_raw.past_crbcl_supports}
+                          </Badge>
+                        )}
+                        {selectedSubmission.payload_raw.privacy_consent && (
+                          <Badge className="bg-emerald-100 text-emerald-800 border-emerald-200">
+                            Privacy Consent Signed
+                          </Badge>
+                        )}
+                      </div>
+                    </div>
+
+                    {selectedSubmission.payload_raw.applicant && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                        <div>
+                          <span className="text-muted-foreground block">Legal Name</span>
+                          <span className="font-semibold">{selectedSubmission.payload_raw.applicant.legal_name}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block">DOB / Gender</span>
+                          <span className="font-semibold">
+                            {selectedSubmission.payload_raw.applicant.date_of_birth}
+                            {selectedSubmission.payload_raw.applicant.gender
+                              ? ` • ${selectedSubmission.payload_raw.applicant.gender}`
+                              : ""}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block">Band / Status # / Health #</span>
+                          <span className="font-semibold">
+                            {[
+                              selectedSubmission.payload_raw.applicant.band,
+                              selectedSubmission.payload_raw.applicant.status_number,
+                              selectedSubmission.payload_raw.applicant.health_number,
+                            ]
+                              .filter(Boolean)
+                              .join(" • ")}
+                          </span>
+                        </div>
+                        {selectedSubmission.payload_raw.applicant.address && (
+                          <div className="sm:col-span-2 md:col-span-3">
+                            <span className="text-muted-foreground block">Address</span>
+                            <span className="font-semibold">
+                              {[
+                                selectedSubmission.payload_raw.applicant.address.street_address,
+                                selectedSubmission.payload_raw.applicant.address.address_line_2,
+                                selectedSubmission.payload_raw.applicant.address.city,
+                                selectedSubmission.payload_raw.applicant.address.province,
+                                selectedSubmission.payload_raw.applicant.address.postal_code,
+                              ]
+                                .filter(Boolean)
+                                .join(", ")}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {Array.isArray(selectedSubmission.payload_raw.children) &&
+                      selectedSubmission.payload_raw.children.length > 0 && (
+                        <div>
+                          <span className="text-muted-foreground block font-semibold mb-1">
+                            Children ({selectedSubmission.payload_raw.children_count ?? selectedSubmission.payload_raw.children.length})
+                          </span>
+                          <div className="rounded border bg-card overflow-x-auto">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-muted/40 border-b">
+                                <tr>
+                                  <th className="px-3 py-1.5">Legal Name</th>
+                                  <th className="px-3 py-1.5">DOB</th>
+                                  <th className="px-3 py-1.5">Band</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y">
+                                {selectedSubmission.payload_raw.children.map((ch, idx) => (
+                                  <tr key={idx}>
+                                    <td className="px-3 py-1.5 font-medium">{ch.legal_name}</td>
+                                    <td className="px-3 py-1.5">{ch.date_of_birth || "—"}</td>
+                                    <td className="px-3 py-1.5">{ch.band || "—"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                    {Array.isArray(selectedSubmission.payload_raw.other_family_members) &&
+                      selectedSubmission.payload_raw.other_family_members.length > 0 && (
+                        <div>
+                          <span className="text-muted-foreground block font-semibold mb-1">
+                            Other Family Members
+                          </span>
+                          <div className="rounded border bg-card overflow-x-auto">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-muted/40 border-b">
+                                <tr>
+                                  <th className="px-3 py-1.5">Legal Name</th>
+                                  <th className="px-3 py-1.5">DOB</th>
+                                  <th className="px-3 py-1.5">Relationship</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y">
+                                {selectedSubmission.payload_raw.other_family_members.map((fm, idx) => (
+                                  <tr key={idx}>
+                                    <td className="px-3 py-1.5 font-medium">{fm.legal_name}</td>
+                                    <td className="px-3 py-1.5">{fm.date_of_birth || "—"}</td>
+                                    <td className="px-3 py-1.5">{fm.relationship_to_child}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                    {Array.isArray(selectedSubmission.payload_raw.selected_services) && (
+                      <div>
+                        <span className="text-muted-foreground block font-semibold mb-1">Selected Services</span>
+                        <div className="flex flex-wrap gap-1.5">
+                          {selectedSubmission.payload_raw.selected_services.map((svc) => (
+                            <Badge key={svc} variant="outline">
+                              {svc}
+                            </Badge>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {selectedSubmission.payload_raw.referral_source && (
+                        <div>
+                          <span className="text-muted-foreground block">How They Heard About CRBCL</span>
+                          <span className="font-semibold">
+                            {selectedSubmission.payload_raw.referral_source}
+                            {selectedSubmission.payload_raw.referral_details
+                              ? ` (${selectedSubmission.payload_raw.referral_details})`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
+                      {Array.isArray(selectedSubmission.payload_raw.professionals_involved) &&
+                        selectedSubmission.payload_raw.professionals_involved.length > 0 && (
+                          <div>
+                            <span className="text-muted-foreground block">Professionals / Organizations</span>
+                            <span className="font-semibold">
+                              {selectedSubmission.payload_raw.professionals_involved.join(", ")}
+                            </span>
+                          </div>
+                        )}
+                    </div>
+
+                    {selectedSubmission.payload_raw.signature_data_url && (
+                      <div className="pt-2 border-t">
+                        <span className="text-muted-foreground block font-semibold mb-1">Signature</span>
+                        <div className="rounded border bg-white p-2 inline-flex">
+                          <img
+                            src={selectedSubmission.payload_raw.signature_data_url}
+                            alt="Submitted intake signature"
+                            className="max-h-20 w-auto object-contain"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div>
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1 flex items-center gap-1.5">
+                      <Info className="w-3.5 h-3.5 text-primary" />
+                      External Ingestion Payload
+                    </h4>
+                    <pre className="text-[11px] font-mono bg-muted/60 p-3 rounded-lg overflow-x-auto max-h-40 border">
+                      {JSON.stringify(selectedSubmission.payload_raw || {}, null, 2)}
+                    </pre>
+                  </div>
+                )}
 
                 {/* Duplicate Check Button */}
                 <div className="border rounded-xl p-4 bg-muted/20 flex items-center justify-between">
@@ -803,6 +1103,18 @@ export default function FrontDeskDashboard() {
                   >
                     Triage Status
                   </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setDetailModalOpen(false);
+                      handleOpenUpdateForm(selectedSubmission);
+                    }}
+                    className="gap-1.5"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Update Form
+                  </Button>
                 </div>
                 <div className="flex gap-2">
                   <Button
@@ -831,7 +1143,7 @@ export default function FrontDeskDashboard() {
               Route to Receiving Department
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Front Desk assigns destination department. The receiving department determines authoritative downstream action.
+              Intake / Contact Us Staff assigns destination department. The receiving department determines downstream action.
             </DialogDescription>
           </DialogHeader>
 
@@ -1118,6 +1430,125 @@ export default function FrontDeskDashboard() {
               <Button type="submit" size="sm" disabled={actionLoading}>
                 {actionLoading && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
                 Save Intake Submission
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* UPDATE FORM MODAL */}
+      <Dialog open={updateModalOpen} onOpenChange={setUpdateModalOpen}>
+        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil className="w-4 h-4 text-primary" />
+              <span>
+                Update Form{selectedSubmission ? ` — ${selectedSubmission.submission_number}` : ""}
+              </span>
+            </DialogTitle>
+          </DialogHeader>
+
+          <form onSubmit={handleSaveUpdatedForm} className="space-y-4 pt-2">
+            {updateIsStructuredIntake ? (
+              <CrbclIntakeFormBody
+                value={updateStructuredState}
+                onChange={setUpdateStructuredState}
+                required={false}
+                hideConsentAndSignature
+              />
+            ) : (
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Submitter Name</Label>
+                    <Input
+                      value={updateGenericForm.submitter_name}
+                      onChange={(e) =>
+                        setUpdateGenericForm({ ...updateGenericForm, submitter_name: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Phone</Label>
+                    <Input
+                      value={updateGenericForm.submitter_phone}
+                      onChange={(e) =>
+                        setUpdateGenericForm({ ...updateGenericForm, submitter_phone: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Email</Label>
+                    <Input
+                      value={updateGenericForm.submitter_email}
+                      onChange={(e) =>
+                        setUpdateGenericForm({ ...updateGenericForm, submitter_email: e.target.value })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label className="text-xs font-semibold">Priority / Urgency</Label>
+                    <Select
+                      value={updateGenericForm.urgency}
+                      onValueChange={(val) =>
+                        setUpdateGenericForm({ ...updateGenericForm, urgency: val })
+                      }
+                    >
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Low">Low</SelectItem>
+                        <SelectItem value="Medium">Medium</SelectItem>
+                        <SelectItem value="High">High</SelectItem>
+                        <SelectItem value="Critical">Critical</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Summary</Label>
+                  <Input
+                    value={updateGenericForm.summary}
+                    onChange={(e) =>
+                      setUpdateGenericForm({ ...updateGenericForm, summary: e.target.value })
+                    }
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold">Details</Label>
+                  <textarea
+                    rows={3}
+                    value={updateGenericForm.details}
+                    onChange={(e) =>
+                      setUpdateGenericForm({ ...updateGenericForm, details: e.target.value })
+                    }
+                    className="w-full text-xs rounded-md border border-input bg-transparent px-3 py-2"
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5 pt-2 border-t">
+              <Label className="text-xs font-semibold">Intake / Contact Us Staff Notes</Label>
+              <textarea
+                rows={2}
+                value={updateGenericForm.front_desk_notes}
+                onChange={(e) =>
+                  setUpdateGenericForm({ ...updateGenericForm, front_desk_notes: e.target.value })
+                }
+                placeholder="Staff update notes..."
+                className="w-full text-xs rounded-md border border-input bg-transparent px-3 py-2"
+              />
+            </div>
+
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setUpdateModalOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={actionLoading}>
+                {actionLoading && <Loader2 className="w-4 h-4 animate-spin mr-2" />}
+                Save Form Updates
               </Button>
             </DialogFooter>
           </form>

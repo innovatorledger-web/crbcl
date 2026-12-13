@@ -18,7 +18,7 @@ DEPARTMENTS = [
     "Finance & Administration",
     "Human Resources",
     "Operations & Facilities",
-    "Front Desk / First Impression",
+    "Intake / Contact Us",
     "Intake & Referrals",
     "Housing (Home Fire)",
     "IT & Systems",
@@ -43,6 +43,7 @@ DEPARTMENTS = [
     "Culture & Wellness",
     "Culture & Wellness - Kukom/Mushoms",
     # Legacy aliases retained for backward-compatible test data
+    "Front Desk / First Impression",
     "Post Majority",
     "Case Management",
     "Administration",

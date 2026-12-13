@@ -24,8 +24,10 @@ from app.schemas.front_desk import (
     FrontDeskSubmissionResponse,
     FrontDeskSubmissionReviewRequest,
     FrontDeskSubmissionRouteRequest,
+    FrontDeskSubmissionUpdateRequest,
     GenericConversionRequest,
     GoogleFormIngestRequest,
+    PublicCrbclIntakeRequest,
     RoutingHistoryResponse,
 )
 from app.services.dashboard_registry_service import DashboardRegistryService
@@ -40,7 +42,7 @@ async def verify_front_desk_enabled(db: AsyncSession = Depends(get_db)) -> None:
     if not await registry.is_workspace_enabled("front_desk"):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail={"error": {"code": "WORKSPACE_DISABLED", "message": "Front Desk / First Impression workspace is currently disabled by administrative policy."}},
+            detail={"error": {"code": "WORKSPACE_DISABLED", "message": "Intake / Contact Us workspace is currently disabled by administrative policy."}},
         )
 
 
@@ -138,6 +140,33 @@ async def ingest_google_form(
         "submission_number": submission.submission_number,
         "received_at": submission.received_at.isoformat(),
         "is_duplicate": not is_new,
+    }
+
+
+@router.post(
+    "/public-intake",
+    status_code=status.HTTP_201_CREATED,
+    summary="Submit public CRBCL Intake Form",
+)
+async def submit_public_crbcl_intake(
+    payload: PublicCrbclIntakeRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, Any]:
+    """Public unauthenticated endpoint for the standalone CRBCL Intake Form (/crbcl-intake-form)."""
+    content_length = request.headers.get("content-length")
+    if content_length and int(content_length) > 2 * 1024 * 1024:  # 2MB
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail="Payload size exceeds 2MB limit",
+        )
+    service = FrontDeskService(db)
+    submission = await service.create_public_crbcl_intake(payload)
+    return {
+        "status": submission.status,
+        "submission_id": str(submission.id),
+        "submission_number": submission.submission_number,
+        "received_at": submission.received_at.isoformat(),
     }
 
 
@@ -242,6 +271,19 @@ async def get_submission(
             detail="Front Desk submission not found",
         )
     return _build_submission_response(submission)
+
+
+@router.patch("/submissions/{submission_id}", response_model=FrontDeskSubmissionResponse)
+async def update_submission_form(
+    submission_id: uuid.UUID,
+    payload: FrontDeskSubmissionUpdateRequest,
+    user: User = Depends(require_permission(Permissions.PUBLIC_INTAKE_TRIAGE)),
+    db: AsyncSession = Depends(get_db),
+):
+    """Update a submitted Intake / Contact Us form record."""
+    service = FrontDeskService(db)
+    updated = await service.update_submission_form(submission_id, payload, user_id=user.id)
+    return _build_submission_response(updated)
 
 
 @router.patch("/submissions/{submission_id}/review", response_model=FrontDeskSubmissionResponse)

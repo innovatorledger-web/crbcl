@@ -161,7 +161,7 @@ export default function DashboardControlCentre() {
           </p>
           <p className="text-muted-foreground">
             The Dashboard Control Centre manages organizational availability and authoritative role assignments.
-            System Administrators hold full access to oversee, launch, and support all staff dashboards—including Front Desk,
+            System Administrators hold full access to oversee, launch, and support all staff dashboards—including Intake / Contact Us,
             Office Coordinator, Navigator, Intake, HR, Case Management, and team workspaces across the platform.
           </p>
         </div>

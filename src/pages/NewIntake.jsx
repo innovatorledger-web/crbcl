@@ -1,660 +1,376 @@
-import React, { useEffect, useRef, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import React, { useState, useEffect } from "react";
+import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
-  ArrowLeft,
-  CheckCircle2,
-  Loader2,
-  Pencil,
-  PenTool,
-  Plus,
-  RotateCcw,
-  Trash2,
+  Inbox, Plus, Trash2, ArrowLeft, AlertTriangle, Users, FileText, Lock, UserPlus, MapPin
 } from "lucide-react";
 import { referralsApi } from "@/api/referrals";
-import { signaturesApi } from "@/api/signatures";
+import { clientsApi } from "@/api/clients";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/use-toast";
+import CrbclIntakeFormBody, {
+  buildCrBclIntakePayload,
+  createEmptyCrBclIntakeState,
+} from "@/components/intake/CrbclIntakeFormBody";
 
-const GENDER_OPTIONS = [
-  "Female",
-  "Male",
-  "Non-Binary",
-  "Two-Spirit",
-  "Prefer not to say",
-  "Other",
+const CONCERN_TYPES = [
+  { key: "physical_abuse", label: "Physical Abuse / Non-Accidental Injury" },
+  { key: "neglect", label: "Severe Neglect / Basic Needs Unmet" },
+  { key: "emotional_harm", label: "Emotional Harm / Mental Cruelty" },
+  { key: "sexual_abuse", label: "Sexual Abuse / Child Exploitation" },
+  { key: "domestic_violence", label: "Domestic / Intimate Partner Violence in Home" },
+  { key: "substance_use", label: "Caregiver Substance Misuse / Impairment" },
+  { key: "food_insecurity", label: "Severe Food Insecurity" },
+  { key: "housing_insecurity", label: "Housing Insecurity / Inadequate Shelter" },
+  { key: "caregiver_incapacity", label: "Caregiver Incapacity / Abandonment" },
+  { key: "welfare_concern", label: "General Family Welfare / Support Concern" },
+  { key: "other", label: "Other Structured Concern" },
 ];
-
-const PROVINCE_OPTIONS = [
-  "Saskatchewan",
-  "Alberta",
-  "Manitoba",
-  "British Columbia",
-  "Ontario",
-  "Quebec",
-  "New Brunswick",
-  "Nova Scotia",
-  "Prince Edward Island",
-  "Newfoundland and Labrador",
-  "Northwest Territories",
-  "Yukon",
-  "Nunavut",
-];
-
-const REFERRAL_SOURCES = [
-  "Google/Web Search",
-  "Social Media",
-  "Word of Mouth",
-  "Referral",
-  "Other",
-];
-
-const SERVICE_OPTIONS = [
-  "Miyo Mahcihowin (Wholistic Wellness)",
-  "Ohpikinawasowin (Early Years)",
-  "Ayawawasowin (Prenatal)",
-  "Awasisiwiwin (Traditional Birthing)",
-  "Home Fire (Household Wellness Program)",
-  "Cultural Support",
-  "Eagle Nest (In-home)",
-  "Young Adulthood (Post-Majority)",
-  "Growing Up Well (Intervention/Advocacy)",
-];
-
-const PROFESSIONALS_OPTIONS = [
-  "Social Services (Child Family Services)",
-  "Chief Red Bear Children's Lodge",
-  "Cowessess First Nation",
-  "Other",
-];
-
-function splitLegalName(fullName) {
-  const cleaned = String(fullName || "").trim();
-  if (!cleaned) return { first_name: "Unknown", last_name: "Applicant" };
-  const parts = cleaned.split(/\s+/);
-  if (parts.length === 1) return { first_name: parts[0], last_name: parts[0] };
-  return {
-    first_name: parts.slice(0, -1).join(" "),
-    last_name: parts[parts.length - 1],
-  };
-}
-
-function IntakeSignaturePad({ value, onChange }) {
-  const canvasRef = useRef(null);
-  const drawingRef = useRef(false);
-  const hasDrawnRef = useRef(false);
-  const [savedSig, setSavedSig] = useState(null);
-
-  useEffect(() => {
-    let active = true;
-    signaturesApi
-      .getMySignature()
-      .then((data) => {
-        if (active) setSavedSig(data);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const drawBackdrop = (ctx, width, height) => {
-    ctx.save();
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-    ctx.strokeStyle = "#cbd5e1";
-    ctx.lineWidth = 1;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(20, height - 30);
-    ctx.lineTo(width - 20, height - 30);
-    ctx.stroke();
-    ctx.restore();
-  };
-
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    drawBackdrop(ctx, canvas.width, canvas.height);
-
-    if (value && typeof value === "string" && value.startsWith("data:image/")) {
-      const img = new Image();
-      img.onload = () => {
-        drawBackdrop(ctx, canvas.width, canvas.height);
-        const scale = Math.min(
-          canvas.width / (img.width || canvas.width),
-          canvas.height / (img.height || canvas.height)
-        );
-        const dw = (img.width || canvas.width) * scale;
-        const dh = (img.height || canvas.height) * scale;
-        ctx.drawImage(img, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
-        hasDrawnRef.current = true;
-      };
-      img.src = value;
-    } else {
-      hasDrawnRef.current = false;
-    }
-  }, [value]);
-
-  const getCoords = (e) => {
-    const canvas = canvasRef.current;
-    const rect = canvas.getBoundingClientRect();
-    return {
-      x: ((e.clientX - rect.left) / rect.width) * canvas.width,
-      y: ((e.clientY - rect.top) / rect.height) * canvas.height,
-    };
-  };
-
-  const handlePointerDown = (e) => {
-    e.preventDefault();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    canvas.setPointerCapture?.(e.pointerId);
-    const ctx = canvas.getContext("2d");
-    const { x, y } = getCoords(e);
-    drawingRef.current = true;
-    hasDrawnRef.current = true;
-    ctx.strokeStyle = "#0f172a";
-    ctx.lineWidth = 2.4;
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-  };
-
-  const handlePointerMove = (e) => {
-    if (!drawingRef.current) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    const { x, y } = getCoords(e);
-    ctx.lineTo(x, y);
-    ctx.stroke();
-  };
-
-  const finishStroke = (e) => {
-    if (!drawingRef.current) return;
-    drawingRef.current = false;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    try {
-      canvas.releasePointerCapture?.(e.pointerId);
-    } catch {}
-    if (hasDrawnRef.current && onChange) {
-      onChange(canvas.toDataURL("image/png"));
-    }
-  };
-
-  const handleClear = () => {
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const ctx = canvas.getContext("2d");
-      drawBackdrop(ctx, canvas.width, canvas.height);
-    }
-    hasDrawnRef.current = false;
-    if (onChange) onChange("");
-  };
-
-  return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {savedSig?.can_use_saved && savedSig?.approved_data_url && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onChange(savedSig.approved_data_url)}
-            className="h-7 px-2.5 text-xs border-emerald-500/40 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 gap-1"
-          >
-            <CheckCircle2 className="w-3 h-3" /> Use My Saved Signature
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          onClick={handleClear}
-          className="h-7 px-2 text-xs text-muted-foreground hover:text-foreground gap-1"
-        >
-          <RotateCcw className="w-3 h-3" /> Clear
-        </Button>
-      </div>
-
-      <div
-        className={`relative rounded-xl border-2 overflow-hidden bg-white ${
-          value ? "border-emerald-500/50" : "border-dashed border-border"
-        }`}
-      >
-        <canvas
-          ref={canvasRef}
-          width={600}
-          height={160}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={finishStroke}
-          onPointerCancel={finishStroke}
-          className="w-full h-[150px] block select-none cursor-crosshair"
-          style={{ touchAction: "none" }}
-        />
-        {!value && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-slate-400">
-            Draw signature above the line
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}
 
 export default function NewIntake() {
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const isReferral = searchParams.get("type") === "referral";
   const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
 
-  // Family Information
-  const [pastCrBclSupports, setPastCrBclSupports] = useState("");
+  // Section 1: Form State
+  const [receivedDate, setReceivedDate] = useState(new Date().toISOString().split("T")[0]);
+  const [receivedMethod, setReceivedMethod] = useState("phone");
+  const [priority, setPriority] = useState("Medium");
+  const [riskLevel, setRiskLevel] = useState("Moderate");
+  const [community, setCommunity] = useState("");
+  const [originAgency, setOriginAgency] = useState("");
+  const [additionalNotes, setAdditionalNotes] = useState("");
+  const [immediateSafety, setImmediateSafety] = useState(false);
+  const [lawEnforcement, setLawEnforcement] = useState(false);
+  const [policeFileNumber, setPoliceFileNumber] = useState("");
+  const [officerInfo, setOfficerInfo] = useState("");
 
-  // Your Information
-  const [isUrgent, setIsUrgent] = useState("");
-  const [legalName, setLegalName] = useState("");
-  const [gender, setGender] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
-  const [band, setBand] = useState("");
-  const [statusNumber, setStatusNumber] = useState("");
-  const [healthNumber, setHealthNumber] = useState("");
-  const [phone, setPhone] = useState("");
-  const [email, setEmail] = useState("");
-  const [confirmEmail, setConfirmEmail] = useState("");
-  const [relationshipToChildren, setRelationshipToChildren] = useState("");
-  const [streetAddress, setStreetAddress] = useState("");
-  const [addressLine2, setAddressLine2] = useState("");
-  const [city, setCity] = useState("");
-  const [province, setProvince] = useState("Saskatchewan");
-  const [postalCode, setPostalCode] = useState("");
+  // Section 2: Confidential Reporter
+  const [isAnonymous, setIsAnonymous] = useState(false);
+  const [isMandated, setIsMandated] = useState(false);
+  const [wantsNotification, setWantsNotification] = useState(false);
+  const [preferredContactMethod, setPreferredContactMethod] = useState("phone");
+  const [reporterName, setReporterName] = useState("");
+  const [reporterOrg, setReporterOrg] = useState("");
+  const [reporterPhone, setReporterPhone] = useState("");
+  const [reporterEmail, setReporterEmail] = useState("");
+  const [reporterRelationship, setReporterRelationship] = useState("");
+  const [reporterNotes, setReporterNotes] = useState("");
 
-  // Children
-  const [childrenCount, setChildrenCount] = useState("0");
-  const [childrenList, setChildrenList] = useState([]);
-  const [childDialogOpen, setChildDialogOpen] = useState(false);
-  const [editingChildIndex, setEditingChildIndex] = useState(null);
-  const [childDraft, setChildDraft] = useState({
-    legal_name: "",
-    date_of_birth: "",
-    gender: "",
-    band: "",
-    status_number: "",
-    health_number: "",
-  });
+  // Section 3: People List
+  const [people, setPeople] = useState([]);
+  const [availablePersons, setAvailablePersons] = useState([]);
+  const [selectedPersonId, setSelectedPersonId] = useState("");
+  const [personRole, setPersonRole] = useState("child");
+  const [relationshipToChild, setRelationshipToChild] = useState("");
+  const [isPrimaryCaregiver, setIsPrimaryCaregiver] = useState(false);
+  const [isSubjectOfConcern, setIsSubjectOfConcern] = useState(false);
 
-  // Other Family Members
-  const [familyMembers, setFamilyMembers] = useState([]);
-  const [memberDialogOpen, setMemberDialogOpen] = useState(false);
-  const [editingMemberIndex, setEditingMemberIndex] = useState(null);
-  const [memberDraft, setMemberDraft] = useState({
-    legal_name: "",
-    date_of_birth: "",
-    relationship_to_child: "",
-    band: "",
-    phone: "",
-  });
+  // Quick Register New Person sub-form
+  const [showQuickRegister, setShowQuickRegister] = useState(false);
+  const [creatingPerson, setCreatingPerson] = useState(false);
+  const [newPersonFirstName, setNewPersonFirstName] = useState("");
+  const [newPersonLastName, setNewPersonLastName] = useState("");
+  const [newPersonDob, setNewPersonDob] = useState("");
+  const [newPersonGender, setNewPersonGender] = useState("unspecified");
+  const [newPersonPhone, setNewPersonPhone] = useState("");
+  const [newPersonIndigenousId, setNewPersonIndigenousId] = useState("unspecified");
+  const [newPersonBandNation, setNewPersonBandNation] = useState("");
 
-  // Referral Information
-  const [referralSource, setReferralSource] = useState("");
-  const [referralDetails, setReferralDetails] = useState("");
+  // Section 4: Concerns
+  const [concerns, setConcerns] = useState([
+    { concern_type: "neglect", is_primary: true, severity: "Moderate", description: "" }
+  ]);
 
-  // History
-  const [familyHistory, setFamilyHistory] = useState("");
+  // Section 5: Specific Incidents (Optional)
+  const [incidents, setIncidents] = useState([]);
 
-  // Services
-  const [selectedServices, setSelectedServices] = useState([]);
-  const [requestedSupports, setRequestedSupports] = useState("");
+  // Section 6: Narrative Summary
+  const [summary, setSummary] = useState("");
 
-  // Professionals or Organizations Involved
-  const [professionalsInvolved, setProfessionalsInvolved] = useState([]);
-  const [professionalsDetails, setProfessionalsDetails] = useState("");
+  // Section 7: Missing CRBCL Family & Program Intake Questions
+  const [crbclForm, setCrbclForm] = useState(() => createEmptyCrBclIntakeState());
 
-  // Consent & Authorization
-  const [privacyConsent, setPrivacyConsent] = useState(false);
-  const [signatureDataUrl, setSignatureDataUrl] = useState("");
+  // Load canonical persons for dropdown selection (with safe fallback to clients that have person_id)
+  useEffect(() => {
+    referralsApi.listPersons({ limit: 200 })
+      .then((res) => {
+        const items = res?.items || res || [];
+        setAvailablePersons(items.filter((p) => Boolean(p?.id)));
+      })
+      .catch(() => {
+        clientsApi.list({ limit: 100 })
+          .then((res) => {
+            const items = res?.items || res || [];
+            const mapped = items
+              .filter((c) => Boolean(c?.person_id))
+              .map((c) => ({
+                id: c.person_id,
+                first_name: c.first_name,
+                last_name: c.last_name,
+                person_id_number: c.person_id_number,
+                client_type: c.client_type,
+              }));
+            setAvailablePersons(mapped);
+          })
+          .catch(() => {});
+      });
+  }, []);
 
-  const openAddChild = () => {
-    setEditingChildIndex(null);
-    setChildDraft({
-      legal_name: "",
-      date_of_birth: "",
-      gender: "",
-      band: "",
-      status_number: "",
-      health_number: "",
-    });
-    setChildDialogOpen(true);
+  const handleAddPerson = () => {
+    if (!selectedPersonId) {
+      toast({ title: "Select a person", description: "Please select an existing person or register a new individual", variant: "destructive" });
+      return;
+    }
+    const person = availablePersons.find((p) => p.id === selectedPersonId);
+    if (!person) return;
+
+    if (people.some((p) => p.person_id === selectedPersonId)) {
+      toast({ title: "Person already added", description: "This person is already in the intake roster", variant: "destructive" });
+      return;
+    }
+
+    setPeople([
+      ...people,
+      {
+        person_id: person.id,
+        name: `${person.first_name || ""} ${person.last_name || ""}`.trim(),
+        person_id_number: person.person_id_number || null,
+        role: personRole,
+        relationship_to_child: relationshipToChild,
+        is_primary_caregiver: isPrimaryCaregiver,
+        is_subject_of_concern: isSubjectOfConcern,
+      },
+    ]);
+
+    setSelectedPersonId("");
+    setRelationshipToChild("");
+    setIsPrimaryCaregiver(false);
+    setIsSubjectOfConcern(false);
   };
 
-  const openEditChild = (idx) => {
-    setEditingChildIndex(idx);
-    setChildDraft({ ...childrenList[idx] });
-    setChildDialogOpen(true);
-  };
-
-  const saveChild = () => {
-    if (!childDraft.legal_name.trim()) {
+  const handleQuickRegisterPerson = async () => {
+    if (!newPersonFirstName.trim() || !newPersonLastName.trim()) {
       toast({
+        title: "Name required",
+        description: "First name and last name are required to register a person",
         variant: "destructive",
-        title: "Legal Name required",
-        description: "Please enter the child's full legal name.",
       });
       return;
     }
-    const next = [...childrenList];
-    if (editingChildIndex !== null) {
-      next[editingChildIndex] = { ...childDraft, legal_name: childDraft.legal_name.trim() };
-    } else {
-      next.push({ ...childDraft, legal_name: childDraft.legal_name.trim() });
-    }
-    setChildrenList(next);
-    if (Number(childrenCount || 0) < next.length) {
-      setChildrenCount(String(next.length));
-    }
-    setChildDialogOpen(false);
-  };
 
-  const deleteChild = (idx) => {
-    setChildrenList(childrenList.filter((_, i) => i !== idx));
-  };
+    try {
+      setCreatingPerson(true);
+      const created = await referralsApi.createPerson({
+        first_name: newPersonFirstName.trim(),
+        last_name: newPersonLastName.trim(),
+        date_of_birth: newPersonDob || undefined,
+        gender: newPersonGender !== "unspecified" ? newPersonGender : undefined,
+        phone: newPersonPhone.trim() || undefined,
+        indigenous_identity: newPersonIndigenousId !== "unspecified" ? newPersonIndigenousId : undefined,
+        band_nation: newPersonBandNation.trim() || undefined,
+      });
 
-  const openAddMember = () => {
-    setEditingMemberIndex(null);
-    setMemberDraft({
-      legal_name: "",
-      date_of_birth: "",
-      relationship_to_child: "",
-      band: "",
-      phone: "",
-    });
-    setMemberDialogOpen(true);
-  };
+      if (!created?.id) {
+        throw new Error("Server did not return a created person record");
+      }
 
-  const openEditMember = (idx) => {
-    setEditingMemberIndex(idx);
-    setMemberDraft({ ...familyMembers[idx] });
-    setMemberDialogOpen(true);
-  };
+      setAvailablePersons((prev) => [created, ...prev]);
+      setPeople((prev) => [
+        ...prev,
+        {
+          person_id: created.id,
+          name: `${created.first_name} ${created.last_name}`.trim(),
+          person_id_number: created.person_id_number || null,
+          role: personRole,
+          relationship_to_child: relationshipToChild,
+          is_primary_caregiver: isPrimaryCaregiver,
+          is_subject_of_concern: isSubjectOfConcern,
+        },
+      ]);
 
-  const saveMember = () => {
-    if (!memberDraft.legal_name.trim()) {
+      setNewPersonFirstName("");
+      setNewPersonLastName("");
+      setNewPersonDob("");
+      setNewPersonGender("unspecified");
+      setNewPersonPhone("");
+      setNewPersonIndigenousId("unspecified");
+      setNewPersonBandNation("");
+      setRelationshipToChild("");
+      setIsPrimaryCaregiver(false);
+      setIsSubjectOfConcern(false);
+      setShowQuickRegister(false);
+
       toast({
-        variant: "destructive",
-        title: "Legal Name required",
-        description: "Please enter the family member's full legal name.",
+        title: "Person Registered & Added",
+        description: `${created.first_name} ${created.last_name} added to this intake.`,
       });
-      return;
-    }
-    if (!memberDraft.relationship_to_child.trim()) {
+    } catch (err) {
       toast({
+        title: "Failed to register person",
+        description: err.message || "Could not create person record",
         variant: "destructive",
-        title: "Relationship required",
-        description: "Please indicate the relationship to the child(ren).",
       });
-      return;
+    } finally {
+      setCreatingPerson(false);
     }
-    const next = [...familyMembers];
-    if (editingMemberIndex !== null) {
-      next[editingMemberIndex] = {
-        ...memberDraft,
-        legal_name: memberDraft.legal_name.trim(),
-        relationship_to_child: memberDraft.relationship_to_child.trim(),
-      };
-    } else {
-      next.push({
-        ...memberDraft,
-        legal_name: memberDraft.legal_name.trim(),
-        relationship_to_child: memberDraft.relationship_to_child.trim(),
-      });
+  };
+
+  const handleRemovePerson = (idx) => {
+    setPeople(people.filter((_, i) => i !== idx));
+  };
+
+  const handleAddConcern = () => {
+    setConcerns([
+      ...concerns,
+      { concern_type: "welfare_concern", is_primary: false, severity: "Moderate", description: "" },
+    ]);
+  };
+
+  const handleRemoveConcern = (idx) => {
+    const removed = concerns[idx];
+    const remaining = concerns.filter((_, i) => i !== idx);
+    if (removed?.is_primary && remaining.length > 0 && !remaining.some((c) => c.is_primary)) {
+      remaining[0] = { ...remaining[0], is_primary: true };
     }
-    setFamilyMembers(next);
-    setMemberDialogOpen(false);
+    setConcerns(remaining);
   };
 
-  const deleteMember = (idx) => {
-    setFamilyMembers(familyMembers.filter((_, i) => i !== idx));
+  const handleSetPrimaryConcern = (idx) => {
+    setConcerns(concerns.map((c, i) => ({ ...c, is_primary: i === idx })));
   };
 
-  const toggleService = (service) => {
-    setSelectedServices((prev) =>
-      prev.includes(service) ? prev.filter((s) => s !== service) : [...prev, service]
-    );
+  const handleAddIncident = () => {
+    setIncidents([
+      ...incidents,
+      {
+        incident_date: receivedDate,
+        location_description: "",
+        community: community || "",
+        description: "",
+        immediate_danger: false,
+      },
+    ]);
   };
 
-  const toggleProfessional = (prof) => {
-    setProfessionalsInvolved((prev) =>
-      prev.includes(prof) ? prev.filter((p) => p !== prof) : [...prev, prof]
-    );
+  const handleRemoveIncident = (idx) => {
+    setIncidents(incidents.filter((_, i) => i !== idx));
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    if (!isUrgent) {
-      toast({ variant: "destructive", title: "Required", description: "Please indicate whether this request is urgent." });
-      return;
-    }
-    if (!legalName.trim() || !dateOfBirth || !band.trim() || !statusNumber.trim() || !healthNumber.trim() || !phone.trim()) {
-      toast({ variant: "destructive", title: "Required fields missing", description: "Please complete all required personal fields in Your Information." });
-      return;
-    }
-    if (!email.trim() || !confirmEmail.trim() || email.trim().toLowerCase() !== confirmEmail.trim().toLowerCase()) {
-      toast({ variant: "destructive", title: "Email mismatch", description: "Please enter and confirm matching email addresses." });
-      return;
-    }
-    if (!streetAddress.trim() || !city.trim() || !postalCode.trim()) {
-      toast({ variant: "destructive", title: "Address required", description: "Please complete Street Address, City/Town/Reservation, and Postal Code." });
-      return;
-    }
-    if (Number(childrenCount) < 0 || childrenCount === "") {
-      toast({ variant: "destructive", title: "Required", description: "Please enter how many children are involved." });
-      return;
-    }
-    if (!referralSource) {
-      toast({ variant: "destructive", title: "Required", description: "Please select how you heard about Chief Red Bear Children's Lodge." });
-      return;
-    }
-    if (!familyHistory.trim()) {
-      toast({ variant: "destructive", title: "Required", description: "Please complete Family History." });
-      return;
-    }
-    if (selectedServices.length === 0) {
-      toast({ variant: "destructive", title: "Required", description: "Please select at least one service of interest." });
-      return;
-    }
-    if (!requestedSupports.trim()) {
-      toast({ variant: "destructive", title: "Required", description: "Please complete Requested Supports." });
-      return;
-    }
-    if (!privacyConsent) {
-      toast({ variant: "destructive", title: "Consent required", description: "Please check the Privacy Policy release consent box." });
-      return;
-    }
-    if (!signatureDataUrl) {
-      toast({ variant: "destructive", title: "Signature required", description: "Please provide your signature before submitting." });
+    if (!summary.trim()) {
+      toast({ title: "Summary required", description: "Please enter an intake narrative summary", variant: "destructive" });
       return;
     }
 
-    setSubmitting(true);
     try {
-      const linkedPeople = [];
+      setSubmitting(true);
 
-      // Best-effort canonical Person creation for applicant, children, and other family members
-      try {
-        const applicantNames = splitLegalName(legalName);
-        const applicantPerson = await referralsApi.createPerson({
-          first_name: applicantNames.first_name,
-          last_name: applicantNames.last_name,
-          date_of_birth: dateOfBirth || undefined,
-          gender: gender || undefined,
-          phone: phone.trim() || undefined,
-          band_nation: band.trim() || undefined,
-        });
-        if (applicantPerson?.id) {
-          linkedPeople.push({
-            person_id: applicantPerson.id,
-            role: "parent",
-            relationship_to_child: relationshipToChildren.trim() || undefined,
-            is_primary_caregiver: true,
-            is_subject_of_concern: false,
-          });
-        }
-      } catch {}
+      const crbclApplicant = crbclForm.applicant || {};
+      const hasCrBclData = Boolean(
+        crbclForm.past_crbcl_supports ||
+        crbclForm.is_urgent ||
+        crbclApplicant.legal_name?.trim() ||
+        crbclApplicant.band?.trim() ||
+        crbclApplicant.status_number?.trim() ||
+        crbclApplicant.health_number?.trim() ||
+        crbclForm.children?.length > 0 ||
+        crbclForm.other_family_members?.length > 0 ||
+        crbclForm.referral_source ||
+        crbclForm.family_history?.trim() ||
+        crbclForm.selected_services?.length > 0 ||
+        crbclForm.requested_supports?.trim() ||
+        crbclForm.professionals_involved?.length > 0 ||
+        crbclForm.privacy_consent ||
+        crbclForm.signature_data_url
+      );
 
-      for (const child of childrenList) {
-        try {
-          const childNames = splitLegalName(child.legal_name);
-          const childPerson = await referralsApi.createPerson({
-            first_name: childNames.first_name,
-            last_name: childNames.last_name,
-            date_of_birth: child.date_of_birth || undefined,
-            gender: child.gender || undefined,
-            band_nation: child.band || band.trim() || undefined,
-          });
-          if (childPerson?.id) {
-            linkedPeople.push({
-              person_id: childPerson.id,
-              role: "child",
-              is_primary_caregiver: false,
-              is_subject_of_concern: false,
-            });
-          }
-        } catch {}
-      }
-
-      for (const member of familyMembers) {
-        try {
-          const memberNames = splitLegalName(member.legal_name);
-          const memberPerson = await referralsApi.createPerson({
-            first_name: memberNames.first_name,
-            last_name: memberNames.last_name,
-            date_of_birth: member.date_of_birth || undefined,
-            phone: member.phone || undefined,
-            band_nation: member.band || undefined,
-          });
-          if (memberPerson?.id) {
-            linkedPeople.push({
-              person_id: memberPerson.id,
-              role: "relative",
-              relationship_to_child: member.relationship_to_child || undefined,
-              is_primary_caregiver: false,
-              is_subject_of_concern: false,
-            });
-          }
-        } catch {}
-      }
-
-      const structuredIntakeData = {
-        form_version: "crbcl_intake_v1",
-        past_crbcl_supports: pastCrBclSupports || null,
-        is_urgent: isUrgent,
-        applicant: {
-          legal_name: legalName.trim(),
-          gender: gender || null,
-          date_of_birth: dateOfBirth,
-          band: band.trim(),
-          status_number: statusNumber.trim(),
-          health_number: healthNumber.trim(),
-          phone: phone.trim(),
-          email: email.trim(),
-          relationship_to_children: relationshipToChildren.trim() || null,
-          address: {
-            street_address: streetAddress.trim(),
-            address_line_2: addressLine2.trim() || null,
-            city: city.trim(),
-            province,
-            postal_code: postalCode.trim(),
-          },
-        },
-        children_count: Number(childrenCount || 0),
-        children: childrenList,
-        other_family_members: familyMembers,
-        referral_source: referralSource,
-        referral_details: referralDetails.trim() || null,
-        family_history: familyHistory.trim(),
-        selected_services: selectedServices,
-        requested_supports: requestedSupports.trim(),
-        professionals_involved: professionalsInvolved,
-        professionals_details: professionalsDetails.trim() || null,
-        privacy_consent: privacyConsent,
-        signature_data_url: signatureDataUrl,
-        submitted_at: new Date().toISOString(),
-      };
+      const notesPayload = hasCrBclData
+        ? JSON.stringify({
+            ...buildCrBclIntakePayload(crbclForm),
+            additional_notes: additionalNotes.trim() || undefined,
+          })
+        : additionalNotes.trim() || undefined;
 
       const payload = {
-        received_date: new Date().toISOString().split("T")[0],
-        received_method: "electronic",
-        priority: isUrgent === "Yes" ? "High" : "Medium",
-        risk_level: isUrgent === "Yes" ? "High" : "Moderate",
-        immediate_safety_concerns: isUrgent === "Yes",
-        community: band.trim() || city.trim() || undefined,
-        origin_agency:
-          [referralSource, ...professionalsInvolved].filter(Boolean).join(", ") || undefined,
-        summary: `Services Requested: ${selectedServices.join(", ")}\n\nRequested Supports: ${requestedSupports.trim()}\n\nFamily History: ${familyHistory.trim()}`,
-        notes: JSON.stringify(structuredIntakeData),
+        received_date: receivedDate,
+        received_method: receivedMethod,
+        priority,
+        risk_level: riskLevel,
+        community: community.trim() || crbclApplicant.band?.trim() || undefined,
+        origin_agency: originAgency.trim() || crbclForm.referral_source || undefined,
+        notes: notesPayload,
+        summary: summary.trim(),
+        immediate_safety_concerns: immediateSafety,
+        law_enforcement_involved: lawEnforcement,
+        law_enforcement_file_number: lawEnforcement ? policeFileNumber.trim() || undefined : undefined,
+        law_enforcement_officer_info: lawEnforcement ? officerInfo.trim() || undefined : undefined,
         reporter: {
-          is_anonymous: false,
-          is_mandated_reporter: false,
-          wants_notification: true,
-          reporter_name: legalName.trim(),
-          organization: professionalsInvolved.join(", ") || undefined,
-          phone: phone.trim(),
-          email: email.trim(),
-          preferred_contact_method: "phone",
-          relationship_to_family: relationshipToChildren.trim() || undefined,
+          is_anonymous: isAnonymous,
+          is_mandated_reporter: isMandated,
+          wants_notification: wantsNotification,
+          reporter_name: isAnonymous ? undefined : reporterName.trim() || undefined,
+          organization: reporterOrg.trim() || undefined,
+          phone: isAnonymous ? undefined : reporterPhone.trim() || undefined,
+          email: isAnonymous ? undefined : reporterEmail.trim() || undefined,
+          preferred_contact_method: isAnonymous ? undefined : preferredContactMethod || undefined,
+          relationship_to_family: reporterRelationship.trim() || undefined,
+          reporter_notes: reporterNotes.trim() || undefined,
         },
-        people: linkedPeople,
-        concerns: [
-          {
-            concern_type: "welfare_concern",
-            is_primary: true,
-            severity: isUrgent === "Yes" ? "High" : "Moderate",
-            description: selectedServices.join(", "),
-          },
-        ],
-        incidents: [],
+        people: people.map((p) => ({
+          person_id: p.person_id,
+          role: p.role,
+          relationship_to_child: p.relationship_to_child || undefined,
+          is_primary_caregiver: p.is_primary_caregiver,
+          is_subject_of_concern: p.is_subject_of_concern,
+        })),
+        concerns: concerns.map((c) => ({
+          concern_type: c.concern_type,
+          is_primary: c.is_primary,
+          severity: c.severity,
+          description: c.description.trim() || undefined,
+        })),
+        incidents: incidents
+          .filter((inc) => inc.description.trim())
+          .map((inc) => ({
+            incident_date: inc.incident_date || undefined,
+            location_description: inc.location_description.trim() || undefined,
+            community: inc.community.trim() || undefined,
+            description: inc.description.trim(),
+            immediate_danger: Boolean(inc.immediate_danger),
+            law_enforcement_involved: lawEnforcement,
+            police_file_number: lawEnforcement ? policeFileNumber.trim() || undefined : undefined,
+            officer_info: lawEnforcement ? officerInfo.trim() || undefined : undefined,
+          })),
       };
 
       const created = await referralsApi.create(payload);
       if (!created?.id) {
-        throw new Error("Server did not return a created intake ID");
+        throw new Error("Server did not return a created referral ID");
       }
 
       toast({
-        title: "Intake Form Submitted",
-        description: `Reference #${created.referral_number || "Saved"} created successfully.`,
+        title: isReferral ? "Referral Initiated" : "Intake Referral Created",
+        description: `Reference #${created.referral_number || "Draft"} saved successfully.`,
       });
+
       navigate(`${basePath}/${created.id}`);
     } catch (err) {
       toast({
+        title: "Failed to create intake",
+        description: err.message || "An error occurred while saving the referral",
         variant: "destructive",
-        title: "Failed to submit intake form",
-        description: err?.message || "An error occurred while saving the intake form.",
       });
     } finally {
       setSubmitting(false);
@@ -662,787 +378,884 @@ export default function NewIntake() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-6 pb-16">
-      <div className="flex items-center gap-3 border-b pb-4">
-        <Button type="button" variant="ghost" size="icon" onClick={() => navigate(basePath)}>
-          <ArrowLeft className="w-5 h-5" />
-        </Button>
-        <div>
-          <h1 className="text-2xl font-bold font-heading text-foreground">CRBCL Intake Form</h1>
-          <p className="text-xs text-muted-foreground">
-            <span className="text-destructive font-semibold">"*"</span> indicates required fields
-          </p>
+    <div className="max-w-5xl mx-auto space-y-6 pb-16">
+      {/* Header */}
+      <div className="flex items-center justify-between border-b pb-4">
+        <div className="flex items-center gap-3">
+          <Button type="button" variant="ghost" size="icon" onClick={() => navigate(basePath)}>
+            <ArrowLeft className="w-5 h-5" />
+          </Button>
+          <div>
+            <div className="flex items-center gap-2 mb-1">
+              <Badge variant="outline" className="text-xs bg-primary/10 text-primary border-primary/20">
+                {isReferral ? "Community Referral" : "Intake Referral"}
+              </Badge>
+            </div>
+            <h1 className="text-2xl font-bold font-heading text-foreground">
+              {isReferral ? "Initiate Community Referral" : "Log New Intake Referral"}
+            </h1>
+            <p className="text-xs text-muted-foreground">
+              {isReferral
+                ? "Connect individuals and families to lodge navigation services, community resources, and programs"
+                : "Capture front-door referral details, confidential reporter, involved persons, incidents, and screening concerns"}
+            </p>
+          </div>
         </div>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* 1. Family Information */}
+        {/* Section 1: Referral Channel & Details */}
         <Card className="border shadow-sm">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Family Information</CardTitle>
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <Inbox className="w-4 h-4 text-primary" />
+              <span>1. Intake Reception & Origin</span>
+            </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              In all sections, provide full legal first, middle and last names as they show on government-issued identification. If any names have been legally changed, provide the previous legal name in brackets, as shown in the example below.
-            </p>
-
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">
-                Have you ever received supports from CRBCL in the past?
-              </Label>
-              <div className="flex items-center gap-6">
-                {["Yes", "No"].map((opt) => (
-                  <label key={opt} className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="pastCrBclSupports"
-                      value={opt}
-                      checked={pastCrBclSupports === opt}
-                      onChange={(e) => setPastCrBclSupports(e.target.value)}
-                      className="accent-primary"
-                    />
-                    <span>{opt}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* 2. Your Information */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Your Information</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label className="text-sm font-medium">
-                Is this request urgent?<span className="text-destructive">*</span>
-              </Label>
-              <div className="flex items-center gap-6">
-                {["Yes", "No"].map((opt) => (
-                  <label key={opt} className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="isUrgent"
-                      value={opt}
-                      checked={isUrgent === opt}
-                      onChange={(e) => setIsUrgent(e.target.value)}
-                      className="accent-primary"
-                    />
-                    <span>{opt}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5 md:col-span-2">
-                <Label htmlFor="legalName">
-                  Legal Name<span className="text-destructive">*</span>
-                </Label>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="receivedDate">Received Date *</Label>
                 <Input
-                  id="legalName"
-                  placeholder="Ex: Barbara Nicole (Stonechild) Morin"
-                  value={legalName}
-                  onChange={(e) => setLegalName(e.target.value)}
+                  id="receivedDate"
+                  type="date"
+                  value={receivedDate}
+                  onChange={(e) => setReceivedDate(e.target.value)}
                   required
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="gender">Gender</Label>
-                <Select value={gender} onValueChange={setGender}>
-                  <SelectTrigger id="gender">
-                    <SelectValue placeholder="Select gender" />
+                <Label htmlFor="receivedMethod">Intake Channel *</Label>
+                <Select value={receivedMethod} onValueChange={setReceivedMethod}>
+                  <SelectTrigger id="receivedMethod">
+                    <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {GENDER_OPTIONS.map((g) => (
-                      <SelectItem key={g} value={g}>
-                        {g}
-                      </SelectItem>
-                    ))}
+                    <SelectItem value="phone">Telephone Call</SelectItem>
+                    <SelectItem value="in_person">In Person / Walk-In</SelectItem>
+                    <SelectItem value="electronic">Electronic / Web Portal</SelectItem>
+                    <SelectItem value="law_enforcement">Law Enforcement / Police</SelectItem>
+                    <SelectItem value="school">School / Educator</SelectItem>
+                    <SelectItem value="healthcare">Healthcare / Hospital</SelectItem>
+                    <SelectItem value="self_referral">Child / Youth Self-Referral</SelectItem>
+                    <SelectItem value="community_member">Community Member / Relative</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="dob">
-                  Date of Birth<span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="dob"
-                  type="date"
-                  value={dateOfBirth}
-                  onChange={(e) => setDateOfBirth(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="band">
-                  Band<span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="band"
-                  value={band}
-                  onChange={(e) => setBand(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="statusNumber">
-                  Status #<span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="statusNumber"
-                  value={statusNumber}
-                  onChange={(e) => setStatusNumber(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="healthNumber">
-                  Health #<span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="healthNumber"
-                  value={healthNumber}
-                  onChange={(e) => setHealthNumber(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="phone">
-                  Phone<span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  id="phone"
-                  type="tel"
-                  placeholder="(306) 555-1234"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="email">
-                  Email<span className="text-destructive">*</span> — Enter Email
-                </Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="you@gmail.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="confirmEmail">Confirm Email</Label>
-                <Input
-                  id="confirmEmail"
-                  type="email"
-                  placeholder="you@gmail.com"
-                  value={confirmEmail}
-                  onChange={(e) => setConfirmEmail(e.target.value)}
-                  required
-                />
-              </div>
-
-              <div className="space-y-1.5 md:col-span-2">
-                <Label htmlFor="relationshipToChildren">Relationship to Child(ren)</Label>
-                <Input
-                  id="relationshipToChildren"
-                  placeholder="Mother, legal guardian, etc"
-                  value={relationshipToChildren}
-                  onChange={(e) => setRelationshipToChildren(e.target.value)}
-                />
+                <Label htmlFor="priority">Initial Priority *</Label>
+                <Select value={priority} onValueChange={setPriority}>
+                  <SelectTrigger id="priority">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Crisis">Crisis (Immediate Safety Intervention)</SelectItem>
+                    <SelectItem value="High">High (Within 24 Hours)</SelectItem>
+                    <SelectItem value="Medium">Medium (Standard Assessment)</SelectItem>
+                    <SelectItem value="Low">Low (Routine Support)</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
             </div>
 
-            {/* Address */}
-            <div className="space-y-3 pt-2 border-t">
-              <Label className="text-sm font-medium block">
-                Address<span className="text-destructive">*</span>
-              </Label>
-
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <Label htmlFor="streetAddress" className="text-xs text-muted-foreground">
-                  Street Address
-                </Label>
+                <Label htmlFor="community">Nation / Community</Label>
                 <Input
-                  id="streetAddress"
-                  placeholder="Street Address"
-                  value={streetAddress}
-                  onChange={(e) => setStreetAddress(e.target.value)}
-                  required
+                  id="community"
+                  placeholder="e.g. Muscowpetung Saulteaux Nation, Regina"
+                  value={community}
+                  onChange={(e) => setCommunity(e.target.value)}
                 />
               </div>
 
               <div className="space-y-1.5">
-                <Label htmlFor="addressLine2" className="text-xs text-muted-foreground">
-                  Address Line 2
-                </Label>
+                <Label htmlFor="originAgency">Originating Agency / Source</Label>
                 <Input
-                  id="addressLine2"
-                  placeholder="Address Line 2"
-                  value={addressLine2}
-                  onChange={(e) => setAddressLine2(e.target.value)}
+                  id="originAgency"
+                  placeholder="e.g. Ministry of Social Services, Tribal Council"
+                  value={originAgency}
+                  onChange={(e) => setOriginAgency(e.target.value)}
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="riskLevel">Risk Assessment Level</Label>
+                <Select value={riskLevel} onValueChange={setRiskLevel}>
+                  <SelectTrigger id="riskLevel">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Critical">Critical</SelectItem>
+                    <SelectItem value="High">High</SelectItem>
+                    <SelectItem value="Moderate">Moderate</SelectItem>
+                    <SelectItem value="Low">Low</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="additionalNotes">Additional Intake Notes</Label>
+              <Textarea
+                id="additionalNotes"
+                rows={2}
+                placeholder="Screening context, cultural protocols requested, or routing notes..."
+                value={additionalNotes}
+                onChange={(e) => setAdditionalNotes(e.target.value)}
+              />
+            </div>
+
+            <div className="pt-2 flex flex-col sm:flex-row gap-6 border-t">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="immediateSafety"
+                  checked={immediateSafety}
+                  onCheckedChange={setImmediateSafety}
+                />
+                <Label htmlFor="immediateSafety" className="text-sm font-medium text-red-600 cursor-pointer">
+                  Immediate safety / protection danger flags present
+                </Label>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="lawEnforcement"
+                  checked={lawEnforcement}
+                  onCheckedChange={setLawEnforcement}
+                />
+                <Label htmlFor="lawEnforcement" className="text-sm font-medium cursor-pointer">
+                  Law Enforcement / Police currently involved
+                </Label>
+              </div>
+            </div>
+
+            {lawEnforcement && (
+              <div className="p-3 bg-muted/40 rounded-lg grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label htmlFor="city" className="text-xs text-muted-foreground">
-                    City/Town/Reservation
-                  </Label>
+                  <Label htmlFor="policeFile">Police File / Occurrence Number</Label>
                   <Input
-                    id="city"
-                    placeholder="City"
-                    value={city}
-                    onChange={(e) => setCity(e.target.value)}
-                    required
+                    id="policeFile"
+                    placeholder="e.g. RCMP File #2026-98124"
+                    value={policeFileNumber}
+                    onChange={(e) => setPoliceFileNumber(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="officerInfo">Police Officer Name / Detachment</Label>
+                  <Input
+                    id="officerInfo"
+                    placeholder="e.g. Cst. J. Smith, Fort Qu'Appelle RCMP"
+                    value={officerInfo}
+                    onChange={(e) => setOfficerInfo(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Section 2: Confidential Reporter */}
+        <Card className="border shadow-sm border-amber-200/60 bg-amber-50/10">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-semibold flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-amber-600" />
+                <span>2. Confidential Reporter Information</span>
+              </div>
+              <Badge variant="outline" className="text-xs bg-amber-100 text-amber-900 border-amber-300">
+                Protected by Privacy Rules
+              </Badge>
+            </CardTitle>
+            <CardDescription className="text-xs">
+              Reporter identity is strictly confidential and protected by backend authorization.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="flex flex-wrap items-center gap-6 pb-2 border-b">
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="isAnonymous"
+                  checked={isAnonymous}
+                  onCheckedChange={setIsAnonymous}
+                />
+                <Label htmlFor="isAnonymous" className="text-sm font-medium cursor-pointer">
+                  Reporter requests full anonymity
+                </Label>
+              </div>
+
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="isMandated"
+                  checked={isMandated}
+                  onCheckedChange={setIsMandated}
+                />
+                <Label htmlFor="isMandated" className="text-sm font-medium cursor-pointer">
+                  Mandated Reporter (Medical, School, Police, Social Worker)
+                </Label>
+              </div>
+
+              {!isAnonymous && (
+                <div className="flex items-center space-x-2">
+                  <Checkbox
+                    id="wantsNotification"
+                    checked={wantsNotification}
+                    onCheckedChange={setWantsNotification}
+                  />
+                  <Label htmlFor="wantsNotification" className="text-sm font-medium cursor-pointer">
+                    Reporter requests outcome notification
+                  </Label>
+                </div>
+              )}
+            </div>
+
+            {!isAnonymous ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="repName">Reporter Full Name</Label>
+                  <Input
+                    id="repName"
+                    placeholder="Full Name"
+                    value={reporterName}
+                    onChange={(e) => setReporterName(e.target.value)}
                   />
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="province" className="text-xs text-muted-foreground">
-                    Province
-                  </Label>
-                  <Select value={province} onValueChange={setProvince}>
-                    <SelectTrigger id="province">
+                  <Label htmlFor="repOrg">Organization / Agency</Label>
+                  <Input
+                    id="repOrg"
+                    placeholder="e.g. Muscowpetung School, Regina General Hospital"
+                    value={reporterOrg}
+                    onChange={(e) => setReporterOrg(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="repPhone">Phone Number</Label>
+                  <Input
+                    id="repPhone"
+                    placeholder="306-..."
+                    value={reporterPhone}
+                    onChange={(e) => setReporterPhone(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="repEmail">Email Address</Label>
+                  <Input
+                    id="repEmail"
+                    type="email"
+                    placeholder="reporter@agency.ca"
+                    value={reporterEmail}
+                    onChange={(e) => setReporterEmail(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="repContactMethod">Preferred Contact Method</Label>
+                  <Select value={preferredContactMethod} onValueChange={setPreferredContactMethod}>
+                    <SelectTrigger id="repContactMethod">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {PROVINCE_OPTIONS.map((prov) => (
-                        <SelectItem key={prov} value={prov}>
-                          {prov}
-                        </SelectItem>
-                      ))}
+                      <SelectItem value="phone">Telephone Call</SelectItem>
+                      <SelectItem value="email">Email</SelectItem>
+                      <SelectItem value="in_person">In Person</SelectItem>
+                      <SelectItem value="mail">Written Mail</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="postalCode" className="text-xs text-muted-foreground">
-                    Postal Code
-                  </Label>
+                  <Label htmlFor="repRel">Relationship to Family / Children</Label>
                   <Input
-                    id="postalCode"
-                    placeholder="Postal Code"
-                    value={postalCode}
-                    onChange={(e) => setPostalCode(e.target.value)}
-                    required
+                    id="repRel"
+                    placeholder="e.g. Teacher, Neighbor, Aunt, Public Health Nurse"
+                    value={reporterRelationship}
+                    onChange={(e) => setReporterRelationship(e.target.value)}
                   />
                 </div>
               </div>
-            </div>
-          </CardContent>
-        </Card>
+            ) : (
+              <div className="p-3 bg-muted rounded-lg text-xs text-muted-foreground">
+                Anonymous reporter: Identity details are withheld.
+              </div>
+            )}
 
-        {/* 3. Children */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Children</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <p className="text-xs text-muted-foreground">
-              Provide legal names and personal information for all children involved.
-            </p>
-
-            <div className="space-y-1.5 max-w-xs">
-              <Label htmlFor="childrenCount">
-                How many children are involved?<span className="text-destructive">*</span>
-              </Label>
-              <Input
-                id="childrenCount"
-                type="number"
-                min={0}
-                value={childrenCount}
-                onChange={(e) => setChildrenCount(e.target.value)}
-                required
+            <div className="space-y-1.5">
+              <Label htmlFor="repNotes">Confidential Reporter Notes</Label>
+              <Textarea
+                id="repNotes"
+                rows={2}
+                placeholder="Safety instructions for contacting reporter, best call times, or confidentiality context..."
+                value={reporterNotes}
+                onChange={(e) => setReporterNotes(e.target.value)}
               />
             </div>
-
-            <div className="space-y-2">
-              <Label className="text-sm font-medium block">List All Children</Label>
-              <div className="rounded-lg border overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-2.5 font-medium">Legal Name</th>
-                      <th className="px-4 py-2.5 font-medium">Date of Birth</th>
-                      <th className="px-4 py-2.5 font-medium">Band</th>
-                      <th className="px-4 py-2.5 font-medium text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {childrenList.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="px-4 py-6 text-center text-xs text-muted-foreground">
-                          There are no Children.
-                        </td>
-                      </tr>
-                    ) : (
-                      childrenList.map((child, idx) => (
-                        <tr key={idx}>
-                          <td className="px-4 py-2.5 font-medium">{child.legal_name}</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{child.date_of_birth || "—"}</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{child.band || "—"}</td>
-                          <td className="px-4 py-2.5 text-right space-x-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openEditChild(idx)}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => deleteChild(idx)}
-                              className="text-destructive hover:text-destructive"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={openAddChild} className="gap-1.5">
-                <Plus className="w-4 h-4" /> Add Child
-              </Button>
-            </div>
           </CardContent>
         </Card>
 
-        {/* 4. Other Family Members */}
+        {/* Section 3: Involved Persons */}
         <Card className="border shadow-sm">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Other Family Members</CardTitle>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <CardTitle className="text-base font-semibold flex items-center gap-2">
+                  <Users className="w-4 h-4 text-primary" />
+                  <span>3. Involved Individuals & Family Members</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Link existing canonical person records or quickly register a new person for this intake.
+                </CardDescription>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant={showQuickRegister ? "secondary" : "outline"}
+                onClick={() => setShowQuickRegister(!showQuickRegister)}
+                className="gap-1.5 h-8 self-start sm:self-auto"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>{showQuickRegister ? "Close Quick Register" : "+ Quick Register New Person"}</span>
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-4">
-            <p className="text-xs text-muted-foreground">
-              Provide legal names and information for all other family members in the household and indicate their relationship to the child(ren).
-            </p>
-
-            <div className="space-y-2">
-              <Label className="text-sm font-medium block">List All Family Members</Label>
-              <div className="rounded-lg border overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="bg-muted/50 border-b text-xs uppercase text-muted-foreground">
-                    <tr>
-                      <th className="px-4 py-2.5 font-medium">Legal Name</th>
-                      <th className="px-4 py-2.5 font-medium">Date of Birth</th>
-                      <th className="px-4 py-2.5 font-medium">Relationship to Child(ren)</th>
-                      <th className="px-4 py-2.5 font-medium text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y">
-                    {familyMembers.length === 0 ? (
-                      <tr>
-                        <td colSpan={4} className="px-4 py-6 text-center text-xs text-muted-foreground">
-                          There are no Family Members.
-                        </td>
-                      </tr>
-                    ) : (
-                      familyMembers.map((member, idx) => (
-                        <tr key={idx}>
-                          <td className="px-4 py-2.5 font-medium">{member.legal_name}</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{member.date_of_birth || "—"}</td>
-                          <td className="px-4 py-2.5 text-muted-foreground">{member.relationship_to_child}</td>
-                          <td className="px-4 py-2.5 text-right space-x-1">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => openEditMember(idx)}
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => deleteMember(idx)}
-                              className="text-destructive hover:text-destructive"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </Button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
+            {/* Inline Quick Register Sub-Form */}
+            {showQuickRegister && (
+              <div className="p-4 border border-primary/25 bg-primary/5 rounded-lg space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-primary">
+                    Quick Register New Person (uses selected Intake Role & Relationship below)
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">First Name *</Label>
+                    <Input
+                      className="h-9 bg-background"
+                      placeholder="First Name"
+                      value={newPersonFirstName}
+                      onChange={(e) => setNewPersonFirstName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Last Name *</Label>
+                    <Input
+                      className="h-9 bg-background"
+                      placeholder="Last Name"
+                      value={newPersonLastName}
+                      onChange={(e) => setNewPersonLastName(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Date of Birth</Label>
+                    <Input
+                      className="h-9 bg-background"
+                      type="date"
+                      value={newPersonDob}
+                      onChange={(e) => setNewPersonDob(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="space-y-1">
+                    <Label className="text-xs">Gender</Label>
+                    <Select value={newPersonGender} onValueChange={setNewPersonGender}>
+                      <SelectTrigger className="h-9 bg-background">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unspecified">Unspecified</SelectItem>
+                        <SelectItem value="Female">Female</SelectItem>
+                        <SelectItem value="Male">Male</SelectItem>
+                        <SelectItem value="Non-binary">Non-binary</SelectItem>
+                        <SelectItem value="Two-Spirit">Two-Spirit</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Phone</Label>
+                    <Input
+                      className="h-9 bg-background"
+                      placeholder="306-..."
+                      value={newPersonPhone}
+                      onChange={(e) => setNewPersonPhone(e.target.value)}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Indigenous Identity</Label>
+                    <Select value={newPersonIndigenousId} onValueChange={setNewPersonIndigenousId}>
+                      <SelectTrigger className="h-9 bg-background">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unspecified">Unspecified</SelectItem>
+                        <SelectItem value="First Nations">First Nations</SelectItem>
+                        <SelectItem value="Métis">Métis</SelectItem>
+                        <SelectItem value="Inuit">Inuit</SelectItem>
+                        <SelectItem value="Non-Indigenous">Non-Indigenous</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label className="text-xs">Band / Nation</Label>
+                    <Input
+                      className="h-9 bg-background"
+                      placeholder="e.g. Muscowpetung"
+                      value={newPersonBandNation}
+                      onChange={(e) => setNewPersonBandNation(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setShowQuickRegister(false)}
+                    disabled={creatingPerson}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={handleQuickRegisterPerson}
+                    disabled={creatingPerson}
+                    className="gap-1.5"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>{creatingPerson ? "Registering..." : "Create & Add to Intake"}</span>
+                  </Button>
+                </div>
               </div>
-              <Button type="button" variant="outline" size="sm" onClick={openAddMember} className="gap-1.5">
-                <Plus className="w-4 h-4" /> Add Family Member
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+            )}
 
-        {/* 5. Referral Information */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Referral Information</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-3">
-            <Label className="text-sm font-medium block">
-              How did you hear about Chief Red Bear Children's Lodge?<span className="text-destructive">*</span>
-            </Label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {REFERRAL_SOURCES.map((src) => (
-                <label key={src} className="inline-flex items-center gap-2 text-sm cursor-pointer">
-                  <input
-                    type="radio"
-                    name="referralSource"
-                    value={src}
-                    checked={referralSource === src}
-                    onChange={(e) => setReferralSource(e.target.value)}
-                    className="accent-primary"
+            {/* Person Adder Bar */}
+            <div className="p-3 bg-muted/30 border rounded-lg space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <Label className="text-xs">Select Individual</Label>
+                  <Select value={selectedPersonId} onValueChange={setSelectedPersonId}>
+                    <SelectTrigger className="h-9">
+                      <SelectValue placeholder="Choose Person..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {availablePersons.length === 0 ? (
+                        <SelectItem value="__none" disabled>
+                          No existing persons loaded — use Quick Register above
+                        </SelectItem>
+                      ) : (
+                        availablePersons.map((p) => (
+                          <SelectItem key={p.id} value={p.id}>
+                            {p.first_name} {p.last_name}
+                            {p.person_id_number ? ` (#${p.person_id_number})` : ""}
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs">Role in Intake</Label>
+                  <Select value={personRole} onValueChange={setPersonRole}>
+                    <SelectTrigger className="h-9">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="child">Child / Youth (Subject of Intake)</SelectItem>
+                      <SelectItem value="parent">Parent / Biological Parent</SelectItem>
+                      <SelectItem value="guardian">Legal Guardian / Custodian</SelectItem>
+                      <SelectItem value="alleged_person_of_concern">Alleged Person of Concern</SelectItem>
+                      <SelectItem value="relative">Extended Kin / Relative</SelectItem>
+                      <SelectItem value="other_adult">Household Adult / Other</SelectItem>
+                      <SelectItem value="collateral">Collateral Contact</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs">Relationship Context</Label>
+                  <Input
+                    className="h-9"
+                    placeholder="e.g. Mother, Eldest Child"
+                    value={relationshipToChild}
+                    onChange={(e) => setRelationshipToChild(e.target.value)}
                   />
-                  <span>{src}</span>
-                </label>
-              ))}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <div className="flex flex-wrap items-center gap-5">
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="isCaregiver"
+                      checked={isPrimaryCaregiver}
+                      onCheckedChange={setIsPrimaryCaregiver}
+                    />
+                    <Label htmlFor="isCaregiver" className="text-xs cursor-pointer">
+                      Primary Caregiver in Household
+                    </Label>
+                  </div>
+
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="isSubjectOfConcern"
+                      checked={isSubjectOfConcern}
+                      onCheckedChange={setIsSubjectOfConcern}
+                    />
+                    <Label htmlFor="isSubjectOfConcern" className="text-xs cursor-pointer text-amber-700 font-medium">
+                      Subject of Protection Concern
+                    </Label>
+                  </div>
+                </div>
+
+                <Button type="button" size="sm" onClick={handleAddPerson} className="h-8 gap-1">
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add to Intake</span>
+                </Button>
+              </div>
             </div>
-            {(referralSource === "Referral" || referralSource === "Other") && (
-              <Input
-                placeholder="Please specify referral source or details"
-                value={referralDetails}
-                onChange={(e) => setReferralDetails(e.target.value)}
-              />
+
+            {/* People Table */}
+            {people.length > 0 ? (
+              <div className="border rounded-lg overflow-hidden">
+                <table className="w-full text-xs text-left">
+                  <thead className="bg-muted/50 text-muted-foreground border-b font-medium">
+                    <tr>
+                      <th className="px-3 py-2">Name</th>
+                      <th className="px-3 py-2">Role</th>
+                      <th className="px-3 py-2">Relationship</th>
+                      <th className="px-3 py-2">Caregiver</th>
+                      <th className="px-3 py-2">Subject of Concern</th>
+                      <th className="px-3 py-2 text-right">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {people.map((p, idx) => (
+                      <tr key={p.person_id} className="hover:bg-muted/20">
+                        <td className="px-3 py-2 font-medium">
+                          {p.name}
+                          {p.person_id_number && (
+                            <span className="ml-1.5 text-[10px] font-mono text-muted-foreground">
+                              #{p.person_id_number}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2 capitalize">
+                          <Badge variant={p.role === "child" ? "default" : "secondary"} className="text-[10px]">
+                            {p.role.replace(/_/g, " ")}
+                          </Badge>
+                        </td>
+                        <td className="px-3 py-2 text-muted-foreground">{p.relationship_to_child || "—"}</td>
+                        <td className="px-3 py-2">{p.is_primary_caregiver ? "Yes" : "No"}</td>
+                        <td className="px-3 py-2">
+                          {p.is_subject_of_concern ? (
+                            <Badge variant="outline" className="text-[10px] border-amber-300 text-amber-800 bg-amber-50">
+                              Yes
+                            </Badge>
+                          ) : (
+                            "No"
+                          )}
+                        </td>
+                        <td className="px-3 py-2 text-right">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            className="h-6 w-6 text-red-500 hover:text-red-700"
+                            onClick={() => handleRemovePerson(idx)}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground italic">
+                No individuals added yet. Select an existing person or use "+ Quick Register New Person" above.
+              </p>
             )}
           </CardContent>
         </Card>
 
-        {/* 6. History */}
+        {/* Section 4: Structured Concerns */}
         <Card className="border shadow-sm">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">History</CardTitle>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-500" />
+                  <span>4. Structured Screening Concerns</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Categorized safety concerns and allegations. Exactly one must be marked Primary.
+                </CardDescription>
+              </div>
+              <Button type="button" size="sm" variant="outline" onClick={handleAddConcern} className="gap-1 h-8">
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Concern</span>
+              </Button>
+            </div>
           </CardHeader>
           <CardContent className="space-y-3">
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Please tell us a little about your family's current situation. What challenges or circumstances is your family experiencing at this time? What factors have led you to seek support through CRBCL programs and services? Any information you are comfortable sharing will help us better understand your needs and determine how we can best support your family.
-            </p>
-            <div className="space-y-1.5">
-              <Label htmlFor="familyHistory">
-                Family History<span className="text-destructive">*</span>
-              </Label>
-              <Textarea
-                id="familyHistory"
-                rows={4}
-                placeholder="Type a brief history of your situation here..."
-                value={familyHistory}
-                onChange={(e) => setFamilyHistory(e.target.value)}
-                required
-              />
-            </div>
-          </CardContent>
-        </Card>
+            {concerns.map((c, idx) => (
+              <div key={idx} className="p-3 border rounded-lg bg-muted/10 space-y-2">
+                <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+                  <div className="flex-1 space-y-1">
+                    <Label className="text-xs">Concern Type</Label>
+                    <Select
+                      value={c.concern_type}
+                      onValueChange={(val) => {
+                        const updated = [...concerns];
+                        updated[idx].concern_type = val;
+                        setConcerns(updated);
+                      }}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CONCERN_TYPES.map((ct) => (
+                          <SelectItem key={ct.key} value={ct.key}>{ct.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
 
-        {/* 7. Services */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Services</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label className="text-sm font-medium block">
-                Select Services<span className="text-destructive">*</span>
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                Please check all services of interest for your family.
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                {SERVICE_OPTIONS.map((service) => (
-                  <label
-                    key={service}
-                    className="flex items-center gap-2.5 p-2.5 rounded-lg border border-border hover:bg-muted/40 cursor-pointer text-sm"
-                  >
-                    <Checkbox
-                      checked={selectedServices.includes(service)}
-                      onCheckedChange={() => toggleService(service)}
-                    />
-                    <span>{service}</span>
-                  </label>
-                ))}
+                  <div className="w-32 space-y-1">
+                    <Label className="text-xs">Severity</Label>
+                    <Select
+                      value={c.severity}
+                      onValueChange={(val) => {
+                        const updated = [...concerns];
+                        updated[idx].severity = val;
+                        setConcerns(updated);
+                      }}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Low">Low</SelectItem>
+                        <SelectItem value="Moderate">Moderate</SelectItem>
+                        <SelectItem value="High">High</SelectItem>
+                        <SelectItem value="Critical">Critical</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="flex items-center gap-4 pt-4">
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`primary-${idx}`}
+                        checked={c.is_primary}
+                        onCheckedChange={() => handleSetPrimaryConcern(idx)}
+                      />
+                      <Label htmlFor={`primary-${idx}`} className="text-xs font-semibold cursor-pointer text-primary">
+                        Primary Concern
+                      </Label>
+                    </div>
+
+                    {concerns.length > 1 && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-red-500"
+                        onClick={() => handleRemoveConcern(idx)}
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <Input
+                    className="h-8 text-xs"
+                    placeholder="Specific clinical details regarding this concern..."
+                    value={c.description}
+                    onChange={(e) => {
+                      const updated = [...concerns];
+                      updated[idx].description = e.target.value;
+                      setConcerns(updated);
+                    }}
+                  />
+                </div>
               </div>
-            </div>
-
-            <div className="space-y-1.5 pt-2">
-              <Label htmlFor="requestedSupports">
-                Requested Supports<span className="text-destructive">*</span>
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                Provide a brief explanation of the support(s) you are seeking for your family.
-              </p>
-              <Textarea
-                id="requestedSupports"
-                rows={4}
-                placeholder="Type your message here..."
-                value={requestedSupports}
-                onChange={(e) => setRequestedSupports(e.target.value)}
-                required
-              />
-            </div>
+            ))}
           </CardContent>
         </Card>
 
-        {/* 8. Professionals or Organizations Involved */}
+        {/* Section 5: Specific Incident Details (Optional) */}
         <Card className="border shadow-sm">
           <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">
-              Professionals or Organizations Involved
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base font-semibold flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-primary" />
+                  <span>5. Specific Incident Details (Optional)</span>
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Log discrete incident events, dates, and locations linked to this referral.
+                </CardDescription>
+              </div>
+              <Button type="button" size="sm" variant="outline" onClick={handleAddIncident} className="gap-1 h-8">
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Incident</span>
+              </Button>
+            </div>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            {incidents.length === 0 ? (
+              <p className="text-xs text-muted-foreground italic">
+                No specific incidents added yet. Click "+ Add Incident" if there is a discrete dated event to document.
+              </p>
+            ) : (
+              incidents.map((inc, idx) => (
+                <div key={idx} className="p-3 border rounded-lg bg-muted/10 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="space-y-1">
+                      <Label className="text-xs">Incident Date</Label>
+                      <Input
+                        type="date"
+                        className="h-9"
+                        value={inc.incident_date}
+                        onChange={(e) => {
+                          const updated = [...incidents];
+                          updated[idx].incident_date = e.target.value;
+                          setIncidents(updated);
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Location</Label>
+                      <Input
+                        className="h-9"
+                        placeholder="e.g. Family residence, School"
+                        value={inc.location_description}
+                        onChange={(e) => {
+                          const updated = [...incidents];
+                          updated[idx].location_description = e.target.value;
+                          setIncidents(updated);
+                        }}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Community</Label>
+                      <Input
+                        className="h-9"
+                        placeholder="Community / Reserve"
+                        value={inc.community}
+                        onChange={(e) => {
+                          const updated = [...incidents];
+                          updated[idx].community = e.target.value;
+                          setIncidents(updated);
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs">Incident Description</Label>
+                    <Textarea
+                      rows={2}
+                      placeholder="Describe what happened, who was present, and immediate impact..."
+                      value={inc.description}
+                      onChange={(e) => {
+                        const updated = [...incidents];
+                        updated[idx].description = e.target.value;
+                        setIncidents(updated);
+                      }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <Checkbox
+                        id={`inc-danger-${idx}`}
+                        checked={inc.immediate_danger}
+                        onCheckedChange={(val) => {
+                          const updated = [...incidents];
+                          updated[idx].immediate_danger = Boolean(val);
+                          setIncidents(updated);
+                        }}
+                      />
+                      <Label htmlFor={`inc-danger-${idx}`} className="text-xs font-medium text-red-600 cursor-pointer">
+                        Immediate danger to child reported in this event
+                      </Label>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 text-xs text-red-500 hover:text-red-700 gap-1"
+                      onClick={() => handleRemoveIncident(idx)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Remove</span>
+                    </Button>
+                  </div>
+                </div>
+              ))
+            )}
+          </CardContent>
+        </Card>
+
+        {/* Section 6: Narrative Summary */}
+        <Card className="border shadow-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <FileText className="w-4 h-4 text-primary" />
+              <span>6. Incident Narrative & Initial Summary *</span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <p className="text-xs text-muted-foreground">
-              Provide details of all other professionals or organizations involved, such as social workers, lawyers, counsellors, healthcare professionals, etc.
-            </p>
-            <Label className="text-sm font-medium block">Professionals/Organizations Involved</Label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              {PROFESSIONALS_OPTIONS.map((prof) => (
-                <label
-                  key={prof}
-                  className="flex items-center gap-2.5 p-2.5 rounded-lg border border-border hover:bg-muted/40 cursor-pointer text-sm"
-                >
-                  <Checkbox
-                    checked={professionalsInvolved.includes(prof)}
-                    onCheckedChange={() => toggleProfessional(prof)}
-                  />
-                  <span>{prof}</span>
-                </label>
-              ))}
-            </div>
+          <CardContent>
             <Textarea
-              rows={2}
-              placeholder="Names, roles, or contact details of involved professionals/organizations (optional)"
-              value={professionalsDetails}
-              onChange={(e) => setProfessionalsDetails(e.target.value)}
+              rows={4}
+              placeholder="Provide a comprehensive factual summary of the incident or concern reported during intake..."
+              value={summary}
+              onChange={(e) => setSummary(e.target.value)}
+              required
             />
           </CardContent>
         </Card>
 
-        {/* 9. Consent & Authorization */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Consent &amp; Authorization</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-5">
-            <div className="space-y-3">
-              <Label className="text-sm font-semibold block">
-                Privacy Policy<span className="text-destructive">*</span>
-              </Label>
-              <div className="p-4 rounded-xl bg-muted/30 border text-xs text-muted-foreground space-y-3 leading-relaxed">
-                <p>
-                  Personal information collected by Chief Red Bear Children's Lodge ("CRBCL") is considered private and confidential. Your information will be used by authorized personnel for the purpose of assessing client needs, providing services, referring to external service providers, and any other business activities that fall under child welfare and family service operations. This information will not be disclosed by CRBCL without your permission, except in cases where required by law, or there are threats of imminent harm to another person, or a child's safety is at risk. If you have questions about the use of your personal information, email contactus@redbearlodge.ca.
-                </p>
-                <p>
-                  Our services may include referrals to third-party service providers that may retain your information while building a support plan and delivering services. We require your consent to make referrals to internal or external services on your behalf. By checking the box below, you give your explicit consent for CRBCL to share your information with referral partners as needed.
-                </p>
-              </div>
-              <label className="flex items-start gap-2.5 text-sm cursor-pointer pt-1">
-                <Checkbox
-                  checked={privacyConsent}
-                  onCheckedChange={(checked) => setPrivacyConsent(Boolean(checked))}
-                  className="mt-0.5"
-                />
-                <span>
-                  I hereby consent to the release of my information for the purpose of referral to internal or external services.
-                </span>
-              </label>
-            </div>
+        {/* Section 7: CRBCL Family & Service Intake Questions */}
+        <div className="pt-2 space-y-4">
+          <div className="border-b pb-2">
+            <h2 className="text-base font-semibold text-foreground">
+              7. Family Information, Services &amp; Authorization
+            </h2>
+          </div>
+          <CrbclIntakeFormBody
+            value={crbclForm}
+            onChange={setCrbclForm}
+            allowSavedSignature
+            required={false}
+          />
+        </div>
 
-            <div className="space-y-2.5 pt-2 border-t">
-              <Label className="text-sm font-semibold flex items-center gap-1.5">
-                <PenTool className="w-4 h-4 text-primary" />
-                <span>
-                  Signature<span className="text-destructive">*</span>
-                </span>
-              </Label>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                By signing below, I certify that the information provided in this form is accurate and true to the best of my knowledge. I have read and understand CRBCL's privacy statement and consent to the use of the information provided on this form to open a file for services.
-              </p>
-              <IntakeSignaturePad value={signatureDataUrl} onChange={setSignatureDataUrl} />
-            </div>
-
-            <div className="pt-2 flex justify-end">
-              <Button type="submit" disabled={submitting} className="min-w-[180px] gap-2">
-                {submitting ? (
-                  <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Submitting...
-                  </>
-                ) : (
-                  "Submit Intake Form"
-                )}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
+        {/* Action Bar */}
+        <div className="flex items-center justify-end gap-3 pt-4 border-t">
+          <Button type="button" variant="outline" onClick={() => navigate(basePath)}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={submitting} className="min-w-[140px]">
+            {submitting ? "Saving..." : isReferral ? "Create Referral" : "Log Intake Referral"}
+          </Button>
+        </div>
       </form>
-
-      {/* Add / Edit Child Dialog */}
-      <Dialog open={childDialogOpen} onOpenChange={setChildDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{editingChildIndex !== null ? "Edit Child" : "Add Child"}</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="space-y-1.5">
-              <Label>
-                Legal Name<span className="text-destructive">*</span>
-              </Label>
-              <Input
-                placeholder="Full legal first, middle and last name"
-                value={childDraft.legal_name}
-                onChange={(e) => setChildDraft({ ...childDraft, legal_name: e.target.value })}
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Date of Birth</Label>
-                <Input
-                  type="date"
-                  value={childDraft.date_of_birth}
-                  onChange={(e) => setChildDraft({ ...childDraft, date_of_birth: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Gender</Label>
-                <Select
-                  value={childDraft.gender}
-                  onValueChange={(val) => setChildDraft({ ...childDraft, gender: val })}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select gender" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {GENDER_OPTIONS.map((g) => (
-                      <SelectItem key={g} value={g}>
-                        {g}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>Band</Label>
-                <Input
-                  value={childDraft.band}
-                  onChange={(e) => setChildDraft({ ...childDraft, band: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Status #</Label>
-                <Input
-                  value={childDraft.status_number}
-                  onChange={(e) => setChildDraft({ ...childDraft, status_number: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label>Health #</Label>
-                <Input
-                  value={childDraft.health_number}
-                  onChange={(e) => setChildDraft({ ...childDraft, health_number: e.target.value })}
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setChildDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={saveChild}>
-              {editingChildIndex !== null ? "Update Child" : "Add Child"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Add / Edit Family Member Dialog */}
-      <Dialog open={memberDialogOpen} onOpenChange={setMemberDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {editingMemberIndex !== null ? "Edit Family Member" : "Add Family Member"}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="space-y-3 py-2">
-            <div className="space-y-1.5">
-              <Label>
-                Legal Name<span className="text-destructive">*</span>
-              </Label>
-              <Input
-                placeholder="Full legal first, middle and last name"
-                value={memberDraft.legal_name}
-                onChange={(e) => setMemberDraft({ ...memberDraft, legal_name: e.target.value })}
-              />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label>Date of Birth</Label>
-                <Input
-                  type="date"
-                  value={memberDraft.date_of_birth}
-                  onChange={(e) =>
-                    setMemberDraft({ ...memberDraft, date_of_birth: e.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>
-                  Relationship to Child(ren)<span className="text-destructive">*</span>
-                </Label>
-                <Input
-                  placeholder="Father, grandmother, aunt, etc."
-                  value={memberDraft.relationship_to_child}
-                  onChange={(e) =>
-                    setMemberDraft({ ...memberDraft, relationship_to_child: e.target.value })
-                  }
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Band</Label>
-                <Input
-                  value={memberDraft.band}
-                  onChange={(e) => setMemberDraft({ ...memberDraft, band: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Phone</Label>
-                <Input
-                  type="tel"
-                  placeholder="(306) 555-1234"
-                  value={memberDraft.phone}
-                  onChange={(e) => setMemberDraft({ ...memberDraft, phone: e.target.value })}
-                />
-              </div>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setMemberDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" onClick={saveMember}>
-              {editingMemberIndex !== null ? "Update Family Member" : "Add Family Member"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

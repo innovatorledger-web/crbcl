@@ -10,6 +10,7 @@ from datetime import UTC, date, datetime
 from fastapi import HTTPException, status
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.audit.service import AuditService
 from app.core import get_settings
@@ -20,6 +21,8 @@ from app.models.front_desk import (
     PublicIntakeConversionLink,
 )
 from app.models.referral import Referral, ReferralReporter
+from app.models.role import UserRole
+from app.models.user import User
 from app.repositories.referral_repo import ReferralRepository
 from app.schemas.front_desk import (
     CreateReferralFromSubmissionRequest,
@@ -27,10 +30,13 @@ from app.schemas.front_desk import (
     FrontDeskStatsResponse,
     FrontDeskSubmissionManualCreate,
     FrontDeskSubmissionRouteRequest,
+    FrontDeskSubmissionUpdateRequest,
     GenericConversionRequest,
     GoogleFormIngestRequest,
+    PublicCrbclIntakeRequest,
 )
 from app.services.duplicate_service import DuplicateService
+from app.services.notification_service import NotificationService
 from app.workflows.outbox import OutboxService
 
 logger = logging.getLogger("crbcl.front_desk")
@@ -728,3 +734,197 @@ class FrontDeskService:
             oldest_unreviewed_hours=oldest_unreviewed_hours,
             department_counts=department_counts,
         )
+
+    async def create_public_crbcl_intake(
+        self, payload: PublicCrbclIntakeRequest
+    ) -> FrontDeskSubmission:
+        """Accept unauthenticated public CRBCL Intake Form submissions into Intake / Contact Us."""
+        if not payload.privacy_consent:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Privacy policy consent is required to submit this intake form.",
+            )
+        if not payload.signature_data_url or not payload.signature_data_url.strip().startswith("data:image/"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A valid signature is required to submit this intake form.",
+            )
+
+        sub_number = await self.generate_submission_number()
+        urgency_val = "High" if str(payload.is_urgent).strip().lower() == "yes" else "Medium"
+        raw_dict = payload.model_dump()
+        raw_dict["form_version"] = "crbcl_intake_v1"
+        raw_dict["submitted_at"] = datetime.now(UTC).isoformat()
+
+        services_text = ", ".join(payload.selected_services)
+        summary_text = f"CRBCL Intake Form — {services_text}" if services_text else "CRBCL Intake Form"
+        details_text = (
+            f"Requested Supports: {payload.requested_supports.strip()}\n\n"
+            f"Family History: {payload.family_history.strip()}"
+        )
+
+        submission = FrontDeskSubmission(
+            submission_number=sub_number,
+            source="public_intake_form",
+            status="RECEIVED",
+            urgency=urgency_val,
+            submitter_name=payload.applicant.legal_name.strip(),
+            submitter_email=payload.applicant.email.strip(),
+            submitter_phone=payload.applicant.phone.strip(),
+            submitter_relationship=(
+                payload.applicant.relationship_to_children.strip()
+                if payload.applicant.relationship_to_children
+                else None
+            ),
+            inquiry_type="CRBCL Intake Form",
+            summary=summary_text,
+            details=details_text,
+            payload_raw=raw_dict,
+            received_at=datetime.now(UTC),
+        )
+        self.db.add(submission)
+        await self.db.flush()
+
+        await self._record_routing_history(
+            submission_id=submission.id,
+            previous_status="NONE",
+            new_status="RECEIVED",
+            previous_destination=None,
+            new_destination=None,
+            changed_by_id=None,
+            reason_note="Public CRBCL Intake Form submitted",
+        )
+
+        await self.outbox.enqueue(
+            event_type="PUBLIC_INTAKE_RECEIVED",
+            aggregate_type="front_desk_submission",
+            aggregate_id=submission.id,
+            payload={
+                "submission_number": submission.submission_number,
+                "source": submission.source,
+                "urgency": submission.urgency,
+                "received_at": submission.received_at.isoformat(),
+            },
+        )
+
+        # Notify active Intake / Contact Us staff (front_desk) and IT Admins
+        try:
+            users_res = await self.db.execute(
+                select(User)
+                .options(selectinload(User.roles).selectinload(UserRole.role))
+                .where(User.is_active.is_(True), User.deleted_at.is_(None))
+            )
+            notif_service = NotificationService(self.db)
+            for u in users_res.scalars().all():
+                role_keys = {
+                    str(ur.role.key).lower()
+                    for ur in (u.roles or [])
+                    if ur.role and getattr(ur.role, "is_active", True)
+                }
+                if "front_desk" in role_keys or "it_admin" in role_keys or "admin" in role_keys:
+                    await notif_service.notify_user(
+                        recipient_id=u.id,
+                        event_type="PUBLIC_INTAKE_RECEIVED",
+                        title=f"New CRBCL Intake Form: {submission.submitter_name}",
+                        message=f"Submission {submission.submission_number} received ({submission.urgency} priority). Services: {services_text}",
+                        related_entity_type="front_desk_submission",
+                        related_entity_id=submission.id,
+                        priority="HIGH" if urgency_val == "High" else "NORMAL",
+                    )
+        except Exception as exc:
+            logger.warning(f"Failed notifying front_desk staff for {submission.submission_number}: {exc}")
+
+        await self.db.commit()
+        await self.db.refresh(submission)
+        return submission
+
+    async def update_submission_form(
+        self,
+        submission_id: uuid.UUID,
+        payload: FrontDeskSubmissionUpdateRequest,
+        user_id: uuid.UUID,
+    ) -> FrontDeskSubmission:
+        """Allow Intake / Contact Us staff to update submitted form details."""
+        submission = await self.get_submission(submission_id)
+        if not submission:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Submission not found",
+            )
+
+        if payload.submitter_name is not None:
+            submission.submitter_name = payload.submitter_name.strip() or None
+        if payload.submitter_email is not None:
+            submission.submitter_email = payload.submitter_email.strip() or None
+        if payload.submitter_phone is not None:
+            submission.submitter_phone = payload.submitter_phone.strip() or None
+        if payload.submitter_relationship is not None:
+            submission.submitter_relationship = payload.submitter_relationship.strip() or None
+        if payload.urgency is not None:
+            submission.urgency = payload.urgency.strip() or "Medium"
+        if payload.inquiry_type is not None:
+            submission.inquiry_type = payload.inquiry_type.strip() or "general_inquiry"
+        if payload.summary is not None:
+            submission.summary = payload.summary.strip()
+        if payload.details is not None:
+            submission.details = payload.details
+        if payload.front_desk_notes is not None:
+            submission.front_desk_notes = payload.front_desk_notes
+
+        if payload.payload_raw is not None:
+            merged_raw = dict(submission.payload_raw or {})
+            merged_raw.update(payload.payload_raw)
+            merged_raw["last_updated_at"] = datetime.now(UTC).isoformat()
+            merged_raw["last_updated_by_id"] = str(user_id)
+            submission.payload_raw = merged_raw
+
+            # Keep top-level summary/submitter columns synced for crbcl_intake_v1 submissions
+            applicant = merged_raw.get("applicant")
+            if isinstance(applicant, dict):
+                if applicant.get("legal_name"):
+                    submission.submitter_name = str(applicant["legal_name"]).strip()
+                if applicant.get("email"):
+                    submission.submitter_email = str(applicant["email"]).strip()
+                if applicant.get("phone"):
+                    submission.submitter_phone = str(applicant["phone"]).strip()
+                if "relationship_to_children" in applicant:
+                    rel = applicant.get("relationship_to_children")
+                    submission.submitter_relationship = str(rel).strip() if rel else None
+
+            if merged_raw.get("is_urgent") is not None:
+                submission.urgency = (
+                    "High"
+                    if str(merged_raw["is_urgent"]).strip().lower() == "yes"
+                    else "Medium"
+                )
+
+            if isinstance(merged_raw.get("selected_services"), list) and merged_raw["selected_services"]:
+                submission.summary = f"CRBCL Intake Form — {', '.join(str(s) for s in merged_raw['selected_services'])}"
+            if merged_raw.get("requested_supports") or merged_raw.get("family_history"):
+                req_sup = str(merged_raw.get("requested_supports") or "").strip()
+                fam_hist = str(merged_raw.get("family_history") or "").strip()
+                submission.details = f"Requested Supports: {req_sup}\n\nFamily History: {fam_hist}".strip()
+
+        await self._record_routing_history(
+            submission_id=submission.id,
+            previous_status=submission.status,
+            new_status=submission.status,
+            previous_destination=submission.destination_department,
+            new_destination=submission.destination_department,
+            changed_by_id=user_id,
+            reason_note="Form updated by Intake / Contact Us staff",
+        )
+
+        await self.audit.log_event(
+            event_type="FRONT_DESK_FORM_UPDATED",
+            user_id=user_id,
+            entity_type="front_desk_submission",
+            entity_id=submission.id,
+            after_data={"submission_number": submission.submission_number},
+        )
+
+        sub_id = submission.id
+        await self.db.commit()
+        self.db.expire(submission)
+        refreshed = await self.get_submission(sub_id)
+        return refreshed or submission

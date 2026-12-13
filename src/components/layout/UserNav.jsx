@@ -25,9 +25,9 @@ export default function UserNav() {
   const loadUser = () => {
     // 1. Try local storage first for instantaneous render without flash
     try {
-      const stored = localStorage.getItem("crbcl_current_user");
+      const stored = api.auth.getStoredUser();
       if (stored) {
-        setUser(JSON.parse(stored));
+        setUser(stored);
       }
     } catch {}
 

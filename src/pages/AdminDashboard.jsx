@@ -31,10 +31,10 @@ import { useAdminRoles } from "@/hooks/useAdminRoles";
 
 const ALL_STAFF_DASHBOARDS = [
   {
-    name: "Front Desk / First Impression",
-    route: "/front-desk",
+    name: "Intake / Contact Us",
+    route: "/intake-contact-us",
     category: "Intake & Reception",
-    description: "Public community inquiries, Google Form webhook submissions, triage review, caller registration, and departmental routing.",
+    description: "Public CRBCL Intake Form submissions, community inquiries, triage review, form updates, and departmental routing.",
     icon: ConciergeBell,
     badge: "Operational Access Active",
   },

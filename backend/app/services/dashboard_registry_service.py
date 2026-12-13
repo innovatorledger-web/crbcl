@@ -41,15 +41,15 @@ CANONICAL_WORKSPACES: list[dict[str, Any]] = [
     },
     {
         "key": "front_desk",
-        "name": "Front Desk / First Impression",
+        "name": "Intake / Contact Us",
         "category": "Intake & Reception",
-        "route": "/front-desk",
+        "route": "/intake-contact-us",
         "workspace_type": "workspace",
         "primary_permission_key": Permissions.PUBLIC_INTAKE_READ,
         "security_classification": "CONFIDENTIAL_OPERATIONAL",
         "has_protected_data": True,
         "status": "IMPLEMENTED",
-        "description": "Public community inquiries, Google Form ingestion triage, caller registration, and departmental referral drafting.",
+        "description": "Public CRBCL intake submissions, community inquiries, form updates, and departmental routing.",
     },
     {
         "key": "office_coordinator",

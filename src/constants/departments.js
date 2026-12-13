@@ -19,7 +19,7 @@ export const DEPARTMENTS = [
   "Finance & Administration",
   "Human Resources",
   "Operations & Facilities",
-  "Front Desk / First Impression",
+  "Intake / Contact Us",
   "Intake & Referrals",
   "Housing (Home Fire)",
   "IT & Systems",
@@ -44,6 +44,7 @@ export const DEPARTMENTS = [
   "Culture & Wellness",
   "Culture & Wellness - Kukom/Mushoms",
   // Legacy aliases for backward compatibility with existing test seeds
+  "Front Desk / First Impression",
   "Case Management",
   "Administration",
 ];

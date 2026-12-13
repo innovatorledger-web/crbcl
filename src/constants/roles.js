@@ -23,7 +23,7 @@ export const ROLES = [
   { key: "resource_director", label: "Resource Director" },
   { key: "resource_supervisor", label: "Resource Supervisor" },
   { key: "resource_worker", label: "Resource Worker" },
-  { key: "front_desk", label: "Front Desk / Intake Reception" },
+  { key: "front_desk", label: "Intake / Contact Us Staff" },
   { key: "board_member", label: "Board Member" },
   { key: "navigator", label: "Navigator / System Navigation Specialist" },
   { key: "office_coordinator", label: "Office Coordinator" },
@@ -55,7 +55,7 @@ export function getDashboardPathForRole(roleKey) {
   if (roleKey === "supervisor") return "/teams (Team Dashboard — Casework Approvals)";
   if (roleKey === "it_admin") return "/admin (IT Admin Portal)";
   if (roleKey === "board_member") return "/board (Board Governance Portal)";
-  if (roleKey === "front_desk") return "/front-desk (Front Desk & Public Intake)";
+  if (roleKey === "front_desk") return "/intake-contact-us (Intake / Contact Us)";
   if (roleKey === "office_coordinator") return "/office-coordinator (Office Coordinator)";
   if (roleKey === "navigator" || roleKey === "navigator_supervisor") return "/navigator (Navigator Workspace)";
   if (roleKey === "finance_staff" || roleKey === "cfo_executive") return "/finance (Finance & Billing)";

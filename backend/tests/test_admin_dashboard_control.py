@@ -58,10 +58,10 @@ async def test_authorized_admin_can_list_workspace_registry(client: AsyncClient,
     assert "hr_dashboard" in keys
     assert "finance_billing" in keys
 
-    # Verify Front Desk metadata
+    # Verify Intake / Contact Us metadata
     fd = next(w for w in data if w["key"] == "front_desk")
-    assert fd["name"] == "Front Desk / First Impression"
-    assert fd["route"] == "/front-desk"
+    assert fd["name"] == "Intake / Contact Us"
+    assert fd["route"] == "/intake-contact-us"
     assert fd["has_protected_data"] is True
     assert fd["primary_permission_key"] == "public_intake.read"
 

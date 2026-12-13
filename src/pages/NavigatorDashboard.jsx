@@ -414,14 +414,14 @@ export default function NavigatorDashboard() {
             </CardHeader>
             <CardContent className="p-4 pt-2 space-y-2.5">
               <Link
-                to="/front-desk"
+                to="/intake-contact-us"
                 className="flex items-center justify-between p-2.5 rounded-lg border border-border/80 bg-card hover:border-primary/40 hover:bg-muted/50 transition-colors text-xs font-medium"
               >
                 <div className="flex items-center gap-2.5">
                   <PhoneCall className="w-4 h-4 text-primary" />
                   <div>
-                    <div>Front Desk Triage</div>
-                    <div className="text-[10px] text-muted-foreground font-normal">Incoming calls, walk-in register, visitor log</div>
+                    <div>Intake / Contact Us</div>
+                    <div className="text-[10px] text-muted-foreground font-normal">Public intake forms, incoming calls, visitor log</div>
                   </div>
                 </div>
                 <ArrowUpRight className="w-3.5 h-3.5 text-muted-foreground" />

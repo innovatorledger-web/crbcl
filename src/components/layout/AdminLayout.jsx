@@ -118,15 +118,18 @@ export default function AdminLayout() {
           Cross-Platform Switch
         </div>
 
-        <a
-          href="/"
-          onClick={() => setMobileOpen(false)}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-amber-300 hover:bg-amber-500/10 transition-colors"
+        <button
+          type="button"
+          onClick={() => {
+            setMobileOpen(false);
+            api.auth.handoffAdminToStaffPlatform();
+          }}
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-amber-300 hover:bg-amber-500/10 transition-colors w-full text-left cursor-pointer"
           title="Switch to Staff Platform"
         >
           <ArrowLeftRight className="w-[18px] h-[18px] flex-shrink-0 text-amber-400" />
           {!collapsed && <span>Staff Platform</span>}
-        </a>
+        </button>
       </nav>
 
       {/* Admin Sign Out Footer */}
@@ -241,11 +244,12 @@ export default function AdminLayout() {
                     Notifications
                   </Link>
                 </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a href="/" className="cursor-pointer">
-                    <ArrowLeftRight className="w-4 h-4 mr-2 text-amber-500" />
-                    Switch to Staff Platform
-                  </a>
+                <DropdownMenuItem
+                  onClick={() => api.auth.handoffAdminToStaffPlatform()}
+                  className="cursor-pointer"
+                >
+                  <ArrowLeftRight className="w-4 h-4 mr-2 text-amber-500" />
+                  Switch to Staff Platform
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem

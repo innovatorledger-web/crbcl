@@ -174,3 +174,52 @@ class FrontDeskStatsResponse(BaseModel):
     total_count: int
     oldest_unreviewed_hours: float | None = None
     department_counts: dict[str, int] = Field(default_factory=dict)
+
+
+class PublicCrbclIntakeApplicant(BaseModel):
+    legal_name: str = Field(..., min_length=1, max_length=200)
+    gender: str | None = None
+    date_of_birth: str = Field(..., min_length=1)
+    band: str = Field(..., min_length=1, max_length=200)
+    status_number: str = Field(..., min_length=1, max_length=100)
+    health_number: str = Field(..., min_length=1, max_length=100)
+    phone: str = Field(..., min_length=1, max_length=50)
+    email: str = Field(..., min_length=1, max_length=200)
+    relationship_to_children: str | None = None
+    address: dict[str, Any] = Field(default_factory=dict)
+
+
+class PublicCrbclIntakeRequest(BaseModel):
+    """Public CRBCL Intake Form submission sent from /crbcl-intake-form."""
+
+    form_version: str = "crbcl_intake_v1"
+    past_crbcl_supports: str | None = None
+    is_urgent: str = Field(..., min_length=1)
+    applicant: PublicCrbclIntakeApplicant
+    children_count: int = Field(default=0, ge=0)
+    children: list[dict[str, Any]] = Field(default_factory=list)
+    other_family_members: list[dict[str, Any]] = Field(default_factory=list)
+    referral_source: str = Field(..., min_length=1, max_length=200)
+    referral_details: str | None = None
+    family_history: str = Field(..., min_length=1)
+    selected_services: list[str] = Field(..., min_length=1)
+    requested_supports: str = Field(..., min_length=1)
+    professionals_involved: list[str] = Field(default_factory=list)
+    professionals_details: str | None = None
+    privacy_consent: bool
+    signature_data_url: str = Field(..., min_length=20)
+
+
+class FrontDeskSubmissionUpdateRequest(BaseModel):
+    """Update form payload executed by Intake / Contact Us staff."""
+
+    submitter_name: str | None = Field(default=None, max_length=200)
+    submitter_email: str | None = Field(default=None, max_length=200)
+    submitter_phone: str | None = Field(default=None, max_length=50)
+    submitter_relationship: str | None = Field(default=None, max_length=100)
+    urgency: str | None = Field(default=None, max_length=50)
+    inquiry_type: str | None = Field(default=None, max_length=100)
+    summary: str | None = None
+    details: str | None = None
+    front_desk_notes: str | None = None
+    payload_raw: dict[str, Any] | None = None
