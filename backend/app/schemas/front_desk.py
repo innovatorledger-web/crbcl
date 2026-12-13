@@ -187,6 +187,8 @@ class PublicCrbclIntakeApplicant(BaseModel):
     email: str = Field(..., min_length=1, max_length=200)
     relationship_to_children: str | None = None
     address: dict[str, Any] = Field(default_factory=dict)
+    mailing_same_as_address: bool = False
+    mailing_address: dict[str, Any] = Field(default_factory=dict)
 
 
 class PublicCrbclIntakeRequest(BaseModel):

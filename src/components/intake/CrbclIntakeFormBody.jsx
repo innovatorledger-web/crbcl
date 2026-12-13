@@ -79,6 +79,10 @@ export function createEmptyCrBclIntakeState(initial = null) {
   const src = initial && typeof initial === "object" ? initial : {};
   const applicant = src.applicant && typeof src.applicant === "object" ? src.applicant : {};
   const address = applicant.address && typeof applicant.address === "object" ? applicant.address : {};
+  const mailingAddress =
+    applicant.mailing_address && typeof applicant.mailing_address === "object"
+      ? applicant.mailing_address
+      : {};
   const emailVal = applicant.email || "";
   return {
     form_version: "crbcl_intake_v1",
@@ -101,6 +105,14 @@ export function createEmptyCrBclIntakeState(initial = null) {
         city: address.city || "",
         province: address.province || "",
         postal_code: address.postal_code || "",
+      },
+      mailing_same_as_address: Boolean(applicant.mailing_same_as_address),
+      mailing_address: {
+        street_address: mailingAddress.street_address || "",
+        address_line_2: mailingAddress.address_line_2 || "",
+        city: mailingAddress.city || "",
+        province: mailingAddress.province || "",
+        postal_code: mailingAddress.postal_code || "",
       },
     },
     children_count: src.children_count !== undefined && src.children_count !== null ? String(src.children_count) : "0",
@@ -174,6 +186,24 @@ export function validateCrBclIntakeState(state, { requireSignature = true } = {}
 export function buildCrBclIntakePayload(state) {
   const a = state.applicant || {};
   const addr = a.address || {};
+  const mailSame = Boolean(a.mailing_same_as_address);
+  const mailAddr = a.mailing_address || {};
+  const normalizedAddress = {
+    street_address: String(addr.street_address || "").trim(),
+    address_line_2: String(addr.address_line_2 || "").trim() || null,
+    city: String(addr.city || "").trim(),
+    province: addr.province || "",
+    postal_code: String(addr.postal_code || "").trim(),
+  };
+  const normalizedMailing = mailSame
+    ? { ...normalizedAddress }
+    : {
+        street_address: String(mailAddr.street_address || "").trim(),
+        address_line_2: String(mailAddr.address_line_2 || "").trim() || null,
+        city: String(mailAddr.city || "").trim(),
+        province: mailAddr.province || "",
+        postal_code: String(mailAddr.postal_code || "").trim(),
+      };
   return {
     form_version: "crbcl_intake_v1",
     past_crbcl_supports: state.past_crbcl_supports || null,
@@ -188,13 +218,9 @@ export function buildCrBclIntakePayload(state) {
       phone: String(a.phone || "").trim(),
       email: String(a.email || "").trim(),
       relationship_to_children: String(a.relationship_to_children || "").trim() || null,
-      address: {
-        street_address: String(addr.street_address || "").trim(),
-        address_line_2: String(addr.address_line_2 || "").trim() || null,
-        city: String(addr.city || "").trim(),
-        province: addr.province || "",
-        postal_code: String(addr.postal_code || "").trim(),
-      },
+      address: normalizedAddress,
+      mailing_same_as_address: mailSame,
+      mailing_address: normalizedMailing,
     },
     children_count: Number(state.children_count || 0),
     children: state.children || [],
@@ -488,6 +514,19 @@ export default function CrbclIntakeFormBody({
         ...prev.applicant,
         address: {
           ...prev.applicant.address,
+          [field]: val,
+        },
+      },
+    }));
+  };
+
+  const setMailingAddressField = (field, val) => {
+    setField((prev) => ({
+      ...prev,
+      applicant: {
+        ...prev.applicant,
+        mailing_address: {
+          ...(prev.applicant.mailing_address || {}),
           [field]: val,
         },
       },
@@ -879,6 +918,82 @@ export default function CrbclIntakeFormBody({
                 />
               </div>
             </div>
+          </div>
+
+          <div className="space-y-3 pt-2 border-t">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Label className="text-sm font-medium block">Mailing Address</Label>
+              <label className="inline-flex items-center gap-2 text-xs cursor-pointer">
+                <Checkbox
+                  checked={Boolean(state.applicant.mailing_same_as_address)}
+                  onCheckedChange={(checked) =>
+                    setApplicantField("mailing_same_as_address", Boolean(checked))
+                  }
+                />
+                <span>Same as address above</span>
+              </label>
+            </div>
+
+            {!state.applicant.mailing_same_as_address && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Street Address / PO Box</Label>
+                  <Input
+                    placeholder="Street Address or PO Box"
+                    value={state.applicant.mailing_address?.street_address || ""}
+                    onChange={(e) => setMailingAddressField("street_address", e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs text-muted-foreground">Address Line 2</Label>
+                  <Input
+                    placeholder="Address Line 2"
+                    value={state.applicant.mailing_address?.address_line_2 || ""}
+                    onChange={(e) => setMailingAddressField("address_line_2", e.target.value)}
+                  />
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">City/Town/Reservation</Label>
+                    <Input
+                      placeholder="City"
+                      value={state.applicant.mailing_address?.city || ""}
+                      onChange={(e) => setMailingAddressField("city", e.target.value)}
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">Province</Label>
+                    <Select
+                      value={state.applicant.mailing_address?.province || ""}
+                      onValueChange={(val) => setMailingAddressField("province", val)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {CRBCL_PROVINCE_OPTIONS.map((prov) => (
+                          <SelectItem key={prov} value={prov}>
+                            {prov}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label className="text-xs text-muted-foreground">Postal Code</Label>
+                    <Input
+                      placeholder="Postal Code"
+                      value={state.applicant.mailing_address?.postal_code || ""}
+                      onChange={(e) => setMailingAddressField("postal_code", e.target.value)}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </CardContent>
       </Card>

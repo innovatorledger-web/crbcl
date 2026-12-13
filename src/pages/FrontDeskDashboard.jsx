@@ -869,6 +869,23 @@ export default function FrontDeskDashboard() {
                             </span>
                           </div>
                         )}
+                        {selectedSubmission.payload_raw.applicant.mailing_address &&
+                          Object.values(selectedSubmission.payload_raw.applicant.mailing_address).some(Boolean) && (
+                            <div className="sm:col-span-2 md:col-span-3">
+                              <span className="text-muted-foreground block">Mailing Address</span>
+                              <span className="font-semibold">
+                                {[
+                                  selectedSubmission.payload_raw.applicant.mailing_address.street_address,
+                                  selectedSubmission.payload_raw.applicant.mailing_address.address_line_2,
+                                  selectedSubmission.payload_raw.applicant.mailing_address.city,
+                                  selectedSubmission.payload_raw.applicant.mailing_address.province,
+                                  selectedSubmission.payload_raw.applicant.mailing_address.postal_code,
+                                ]
+                                  .filter(Boolean)
+                                  .join(", ")}
+                              </span>
+                            </div>
+                          )}
                       </div>
                     )}
 
