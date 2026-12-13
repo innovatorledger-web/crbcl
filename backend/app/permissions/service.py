@@ -126,6 +126,7 @@ class PermissionService:
 
         # Canonical role-permission augmentation from ROLE_PERMISSIONS_MAP
         from app.core.seed import PERMISSIONS_DATA, ROLE_PERMISSIONS_MAP
+        from app.permissions.constants import Permissions
 
         if (
             user_roles & {"ceo", "executive_director", "chief_executive_officer"}
@@ -134,6 +135,7 @@ class PermissionService:
             for p in PERMISSIONS_DATA:
                 k = p["key"]
                 permissions.add(k.value if hasattr(k, "value") else str(k))
+            permissions.update(p.value for p in Permissions)
         else:
             for r in user_roles:
                 for p in ROLE_PERMISSIONS_MAP.get(r, []):

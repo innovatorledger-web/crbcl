@@ -131,6 +131,18 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
         if avatar_pref and avatar_pref.value:
             avatar_url = avatar_pref.value
 
+    has_full_ceo_delegation = False
+    if "executive_officer" in roles and prefs_list:
+        ceo_access_pref = next((p for p in prefs_list if p.key == "ceo_access"), None)
+        if ceo_access_pref and ceo_access_pref.value:
+            try:
+                parsed_ceo_access = json.loads(ceo_access_pref.value)
+                has_full_ceo_delegation = bool(
+                    isinstance(parsed_ceo_access, dict) and parsed_ceo_access.get("full_access")
+                )
+            except Exception:
+                has_full_ceo_delegation = False
+
     is_verified_system_admin = bool(user.is_verified) and (
         user.email == "admin@crbcl.ca"
         or getattr(user, "is_system", False)
@@ -139,6 +151,7 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
     is_admin_or_leadership = (
         is_verified_system_admin
         or "admin.users.manage" in permissions
+        or has_full_ceo_delegation
         or any(r in roles for r in ["executive_director", "it_admin", "director_manager", "admin", "ceo"])
     )
 
@@ -158,9 +171,14 @@ def _build_user_info(user: User, prefs: list[UserPreference] | None = None) -> U
         permissions.update(p.value for p in Permissions)
     else:
         from app.core.seed import PERMISSIONS_DATA, ROLE_PERMISSIONS_MAP
+        from app.permissions.constants import Permissions
 
-        if any(r in roles for r in ["ceo", "executive_director", "chief_executive_officer"]):
+        if (
+            has_full_ceo_delegation
+            or any(r in roles for r in ["ceo", "executive_director", "chief_executive_officer"])
+        ):
             permissions.update(p["key"].value if hasattr(p["key"], "value") else str(p["key"]) for p in PERMISSIONS_DATA)
+            permissions.update(p.value for p in Permissions)
         else:
             for r in roles:
                 for p in ROLE_PERMISSIONS_MAP.get(r, []):

@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 
 import { api } from "@/api";
+import { useAuth } from "@/context/AuthContext";
 import crbclEmblem from "@/assets/crbcl-emblem.png";
 import crbclLogoDark from "@/assets/crbcl-logo-dark.png";
 
@@ -17,7 +18,7 @@ import crbclLogoDark from "@/assets/crbcl-logo-dark.png";
 
 const getStoredUser = () => api.auth.getStoredUser();
 
-const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userMeta = {}) => {
+export const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userMeta = {}) => {
   const normalizedRoles = (Array.isArray(userRoles) ? userRoles : [userRoles])
     .map((r) => (typeof r === "string" ? r : (r?.key || r?.name || r?.role || "")))
     .map((r) => String(r).toLowerCase().trim());
@@ -46,25 +47,15 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userM
     normalizedRoles.includes("executive_assistant");
   const isExecutive = normalizedRoles.includes("executive_director");
   const isDirector = normalizedRoles.includes("director_manager");
+  const isProgramDirector = normalizedRoles.includes("program_director");
   const isBoardMember = normalizedRoles.includes("board_member");
-  const isNavigator = normalizedRoles.includes("navigator");
-  const isFrontDesk = normalizedRoles.includes("front_desk");
   const isSupervisor = normalizedRoles.includes("supervisor");
-  const isHR = normalizedRoles.includes("hr_staff");
-  const isCaseworker = normalizedRoles.includes("caseworker");
   const isOfficeCoordinator = normalizedRoles.includes("office_coordinator");
 
-  // Capabilities
-  const hasIntakeRead = perms.has("intake.read");
-  const hasPublicIntakeRead = perms.has("public_intake.read");
-  const hasIntakeApprove = perms.has("intake.approve");
-  const hasHrRead = perms.has("hr.dashboard.read") || perms.has("hr.employee.read");
-  const hasClientRead = perms.has("client.read");
-  const hasCaseRead = perms.has("case.read");
-  const hasOfficeCoordRead = perms.has("office_coordinator.dashboard.read") || perms.has("operations.request.read");
+  const hasAny = (...keys) => keys.some((k) => perms.has(k));
 
   // Board Member navigation: strictly restricted to governance oversight
-  if (isBoardMember) {
+  if (isBoardMember && !isCEO && !isItAdmin) {
     return [
       { label: "Board Overview", icon: LayoutDashboard, path: "/board" },
       { label: "Actions & Decisions", icon: CheckSquare, path: "/board?tab=actions" },
@@ -76,7 +67,7 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userM
 
   const items = [];
 
-  // Dedicated Portals strictly for the 3 authorized roles: IT Admin, CEO, and Executive Director
+  // Dedicated Portals
   if (isItAdmin) {
     items.push({ label: "Admin & IT Portal", icon: Shield, path: "/admin" });
   }
@@ -86,56 +77,125 @@ const getNavItems = (userRoles = [], userEmail = "", userPermissions = [], userM
   if (isExecutive) {
     items.push({ label: "Executive Dashboard", icon: TrendingUp, path: "/executive" });
   }
-  if (isItAdmin || isExecutive || isCEO || isDirector || isSupervisor || isFrontDesk || isNavigator || hasIntakeRead) {
-    items.push(
-      { label: "Intake Form", icon: Inbox, path: "/intake/new" },
-      { label: "Intake & Referrals", icon: FileText, path: "/intake" },
-    );
+
+  // Intake & Triage
+  if (hasAny("intake.create", "intake.read")) {
+    items.push({ label: "Intake Form", icon: Inbox, path: "/intake/new" });
   }
-  if (isItAdmin || isExecutive || isCEO || isDirector || isFrontDesk || hasPublicIntakeRead) {
+  if (hasAny("intake.read")) {
+    items.push({ label: "Intake & Referrals", icon: FileText, path: "/intake" });
+  }
+  if (hasAny("public_intake.read", "front_desk.dashboard.read")) {
     items.push({ label: "Intake / Contact Us", icon: ConciergeBell, path: "/intake-contact-us" });
   }
 
+  // General Staff & Scheduling
+  if (hasAny("case.read", "intake.read", "client.read", "placement_home.read")) {
+    items.push({ label: "Offline Workspace", icon: WifiOff, path: "/offline-workspace" });
+  }
+  items.push({ label: "My Schedule", icon: Calendar, path: "/schedule" });
+  if (hasAny("calendar.read_team", "calendar.write") || isSupervisor || isDirector || isProgramDirector || isOfficeCoordinator) {
+    items.push({ label: "Team Calendar", icon: CalendarDays, path: "/schedule/team" });
+  }
+  if (hasAny("staffing.read", "staffing.create", "case.read")) {
+    items.push({ label: "Staffing Facilitator", icon: UserCheck, path: "/staffing" });
+  }
   items.push(
-    { label: "Offline Workspace", icon: WifiOff, path: "/offline-workspace" },
-    { label: "My Schedule", icon: Calendar, path: "/schedule" },
-    { label: "Team Calendar", icon: CalendarDays, path: "/schedule/team" },
-    { label: "Staffing Facilitator", icon: UserCheck, path: "/staffing" },
     { label: "Team Dashboards", icon: LayoutGrid, path: "/teams" },
     { label: "Company Policy", icon: BookOpen, path: "/company-policy" },
-    { label: "Cases", icon: FolderOpen, path: "/cases" },
-    { label: "Placement Homes", icon: Home, path: "/placement-homes" },
-    { label: "Resource Team", icon: Building, path: "/resource-team" },
-    { label: "Recruitment Pipeline", icon: Users, path: "/resource-team/recruitment" },
-    { label: "Finance & Billing", icon: DollarSign, path: "/finance" },
-    { label: "Reporting & Hub", icon: BarChart3, path: "/reports" },
-    { label: "Quality Assurance", icon: CheckSquare, path: "/qa" },
-    { label: "Fleet & Vehicles", icon: Truck, path: "/fleet" },
-    { label: "Purchase Orders", icon: FileText, path: "/finance/requests" },
-    { label: "Placement Invoices", icon: Receipt, path: "/finance/invoices" },
-    { label: "Financial Ledger", icon: BookOpen, path: "/finance/ledger" },
-    { label: "Clients", icon: Users, path: "/clients" },
-    { label: "Families", icon: Heart, path: "/families" },
-    { label: "Genogram Builder", icon: GitFork, path: "/genogram" },
-    { label: "Programs", icon: BookOpen, path: "/programs" },
-    { label: "Staff Directory", icon: Users, path: "/employees" },
-    { label: "Housing Units", icon: Home, path: "/housing" },
-    { label: "Facilities", icon: LayoutGrid, path: "/facilities" },
-    { label: "IT Assets", icon: Shield, path: "/assets" },
-    { label: "Volunteers", icon: UserCheck, path: "/volunteers" },
-    { label: "Funding", icon: DollarSign, path: "/funding" },
-    { label: "Donations", icon: Gift, path: "/donations" },
-    { label: "Clinical Notes", icon: FileText, path: "/clinical-notes" },
-    { label: "Incidents", icon: AlertTriangle, path: "/incidents" },
-    { label: "Cultural Terminology", icon: BookOpen, path: "/terminology" },
-    { label: "Ask Red Bear", icon: MessageCircle, path: "/ask-red-bear" },
   );
+
+  // Casework, Clients & Families
+  if (hasAny("case.read")) {
+    items.push({ label: "Cases", icon: FolderOpen, path: "/cases" });
+  }
+  if (hasAny("placement_home.read", "resource_home.read")) {
+    items.push({ label: "Placement Homes", icon: Home, path: "/placement-homes" });
+  }
+  if (hasAny("resource_dashboard.read")) {
+    items.push({ label: "Resource Team", icon: Building, path: "/resource-team" });
+  }
+  if (hasAny("resource_recruitment.read")) {
+    items.push({ label: "Recruitment Pipeline", icon: Users, path: "/resource-team/recruitment" });
+  }
+
+  // Finance, Reporting, QA & Fleet
+  if (hasAny("finance.request.read", "finance.budget.read")) {
+    items.push({ label: "Finance & Billing", icon: DollarSign, path: "/finance" });
+  }
+  if (hasAny("report.read")) {
+    items.push({ label: "Reporting & Hub", icon: BarChart3, path: "/reports" });
+  }
+  if (hasAny("qa.read")) {
+    items.push({ label: "Quality Assurance", icon: CheckSquare, path: "/qa" });
+  }
+  if (hasAny("fleet.read", "fleet.vehicle.read")) {
+    items.push({ label: "Fleet & Vehicles", icon: Truck, path: "/fleet" });
+  }
+  if (hasAny("finance.request.read")) {
+    items.push({ label: "Purchase Orders", icon: FileText, path: "/finance/requests" });
+  }
+  if (hasAny("finance.invoice.read")) {
+    items.push({ label: "Placement Invoices", icon: Receipt, path: "/finance/invoices" });
+  }
+  if (hasAny("finance.ledger.read", "finance.request.read")) {
+    items.push({ label: "Financial Ledger", icon: BookOpen, path: "/finance/ledger" });
+  }
+
+  if (hasAny("client.read")) {
+    items.push({ label: "Clients", icon: Users, path: "/clients" });
+  }
+  if (hasAny("family.read")) {
+    items.push({ label: "Families", icon: Heart, path: "/families" });
+  }
+  if (hasAny("family.relationships.read", "family.read")) {
+    items.push({ label: "Genogram Builder", icon: GitFork, path: "/genogram" });
+  }
+
+  // Programs, HR, Facilities & Community
+  if (hasAny("program.manage")) {
+    items.push({ label: "Programs", icon: BookOpen, path: "/programs" });
+  }
+  if (hasAny("hr.employee.read", "hr.dashboard.read")) {
+    items.push({ label: "Staff Directory", icon: Users, path: "/employees" });
+  }
+  if (hasAny("housing.unit.read")) {
+    items.push({ label: "Housing Units", icon: Home, path: "/housing" });
+  }
+  if (hasAny("facilities.facility.read")) {
+    items.push({ label: "Facilities", icon: LayoutGrid, path: "/facilities" });
+  }
+  if (hasAny("asset.item.read")) {
+    items.push({ label: "IT Assets", icon: Shield, path: "/assets" });
+  }
+  if (hasAny("volunteer.record.read")) {
+    items.push({ label: "Volunteers", icon: UserCheck, path: "/volunteers" });
+  }
+  if (hasAny("grant.manage", "finance.budget.read")) {
+    items.push({ label: "Funding", icon: DollarSign, path: "/funding" });
+  }
+  if (hasAny("donation.donor.read", "donation.donor.manage")) {
+    items.push({ label: "Donations", icon: Gift, path: "/donations" });
+  }
+  if (hasAny("clinical.note.read")) {
+    items.push({ label: "Clinical Notes", icon: FileText, path: "/clinical-notes" });
+  }
+  if (hasAny("incident.manage", "case.read")) {
+    items.push({ label: "Incidents", icon: AlertTriangle, path: "/incidents" });
+  }
+  if (hasAny("terminology.manage", "client.cultural.read")) {
+    items.push({ label: "Cultural Terminology", icon: BookOpen, path: "/terminology" });
+  }
+  if (hasAny("ai.query", "case.read")) {
+    items.push({ label: "Ask Red Bear", icon: MessageCircle, path: "/ask-red-bear" });
+  }
 
   return items;
 };
 
 export default function Sidebar() {
   const location = useLocation();
+  const { user: authUser } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userRoles, setUserRoles] = useState(() => {
@@ -154,6 +214,21 @@ export default function Sidebar() {
       isSystem: Boolean(u?.is_system),
     };
   });
+
+  React.useEffect(() => {
+    if (authUser) {
+      const roles = Array.isArray(authUser?.roles)
+        ? authUser.roles
+        : (authUser?.role ? [authUser.role] : []);
+      setUserRoles(roles);
+      setUserEmail(authUser?.email || "");
+      setUserPermissions(Array.isArray(authUser?.permissions) ? authUser.permissions : []);
+      setUserMeta({
+        isVerified: authUser?.is_verified !== false,
+        isSystem: Boolean(authUser?.is_system),
+      });
+    }
+  }, [authUser]);
 
   React.useEffect(() => {
     api.auth.me().then((u) => {
