@@ -133,6 +133,7 @@ async def test_public_crbcl_intake_submit_and_staff_update(
     )
     assert patch_res.status_code == 200, patch_res.text
     updated = patch_res.json()
+    assert updated["status"] == "FRONT_DESK_REVIEW"
     assert updated["submitter_phone"] == "(306) 555-9999"
     assert updated["urgency"] == "Medium"
     assert "Updated support details confirmed by phone." in updated["details"]

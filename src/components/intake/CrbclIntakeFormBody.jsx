@@ -99,7 +99,7 @@ export function createEmptyCrBclIntakeState(initial = null) {
         street_address: address.street_address || "",
         address_line_2: address.address_line_2 || "",
         city: address.city || "",
-        province: address.province || "Saskatchewan",
+        province: address.province || "",
         postal_code: address.postal_code || "",
       },
     },
@@ -142,9 +142,10 @@ export function validateCrBclIntakeState(state, { requireSignature = true } = {}
   if (
     !String(addr.street_address || "").trim() ||
     !String(addr.city || "").trim() ||
+    !String(addr.province || "").trim() ||
     !String(addr.postal_code || "").trim()
   ) {
-    return "Please complete Street Address, City/Town/Reservation, and Postal Code.";
+    return "Please complete Street Address, City/Town/Reservation, Province, and Postal Code.";
   }
   if (state.children_count === "" || Number(state.children_count) < 0) {
     return "Please enter how many children are involved.";
@@ -191,7 +192,7 @@ export function buildCrBclIntakePayload(state) {
         street_address: String(addr.street_address || "").trim(),
         address_line_2: String(addr.address_line_2 || "").trim() || null,
         city: String(addr.city || "").trim(),
-        province: addr.province || "Saskatchewan",
+        province: addr.province || "",
         postal_code: String(addr.postal_code || "").trim(),
       },
     },
@@ -456,7 +457,12 @@ export default function CrbclIntakeFormBody({
   allowSavedSignature = false,
   required = true,
   hideConsentAndSignature = false,
+  beforeConsentSlot = null,
   footerSlot = null,
+  applicantSignatureReadOnlyUrl = null,
+  staffSignatureValue = "",
+  onStaffSignatureChange = null,
+  requireStaffSignature = false,
 }) {
   const { toast } = useToast();
   const state = value;
@@ -642,11 +648,11 @@ export default function CrbclIntakeFormBody({
   return (
     <div className="space-y-6">
       {/* 1. Family Information */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">Family Information</CardTitle>
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Family Information</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
           <p className="text-xs text-muted-foreground leading-relaxed">
             In all sections, provide full legal first, middle and last names as they show on government-issued identification. If any names have been legally changed, provide the previous legal name in brackets, as shown in the example below.
           </p>
@@ -675,11 +681,11 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 2. Your Information */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">Your Information</CardTitle>
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Your Information</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
           <div className="space-y-2">
             <Label className="text-sm font-medium">
               Is this request urgent?{reqMark}
@@ -719,7 +725,7 @@ export default function CrbclIntakeFormBody({
                 onValueChange={(val) => setApplicantField("gender", val)}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder="Select gender" />
+                  <SelectValue placeholder="Select..." />
                 </SelectTrigger>
                 <SelectContent>
                   {CRBCL_GENDER_OPTIONS.map((g) => (
@@ -851,7 +857,7 @@ export default function CrbclIntakeFormBody({
                   onValueChange={(val) => setAddressField("province", val)}
                 >
                   <SelectTrigger>
-                    <SelectValue />
+                    <SelectValue placeholder="Select..." />
                   </SelectTrigger>
                   <SelectContent>
                     {CRBCL_PROVINCE_OPTIONS.map((prov) => (
@@ -878,11 +884,11 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 3. Children */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">Children</CardTitle>
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Children</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
           <p className="text-xs text-muted-foreground">
             Provide legal names and personal information for all children involved.
           </p>
@@ -951,11 +957,11 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 4. Other Family Members */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">Other Family Members</CardTitle>
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Other Family Members</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
           <p className="text-xs text-muted-foreground">
             Provide legal names and information for all other family members in the household and indicate their relationship to the child(ren).
           </p>
@@ -1013,11 +1019,11 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 5. Referral Information */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">Referral Information</CardTitle>
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Referral Information</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 pt-4">
           <Label className="text-sm font-medium block">
             How did you hear about Chief Red Bear Children's Lodge?{reqMark}
           </Label>
@@ -1047,11 +1053,11 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 6. History */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">History</CardTitle>
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">History</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 pt-4">
           <p className="text-xs text-muted-foreground leading-relaxed">
             Please tell us a little about your family's current situation. What challenges or circumstances is your family experiencing at this time? What factors have led you to seek support through CRBCL programs and services? Any information you are comfortable sharing will help us better understand your needs and determine how we can best support your family.
           </p>
@@ -1069,11 +1075,11 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 7. Services */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">Services</CardTitle>
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Services</CardTitle>
         </CardHeader>
-        <CardContent className="space-y-4">
+        <CardContent className="space-y-4 pt-4">
           <div className="space-y-2">
             <Label className="text-sm font-medium block">Select Services{reqMark}</Label>
             <p className="text-xs text-muted-foreground">
@@ -1112,13 +1118,13 @@ export default function CrbclIntakeFormBody({
       </Card>
 
       {/* 8. Professionals or Organizations Involved */}
-      <Card className="border shadow-sm">
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base font-semibold">
+      <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+        <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+          <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">
             Professionals or Organizations Involved
           </CardTitle>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 pt-4">
           <p className="text-xs text-muted-foreground">
             Provide details of all other professionals or organizations involved, such as social workers, lawyers, counsellors, healthcare professionals, etc.
           </p>
@@ -1146,13 +1152,15 @@ export default function CrbclIntakeFormBody({
         </CardContent>
       </Card>
 
+      {beforeConsentSlot}
+
       {/* 9. Consent & Authorization */}
       {!hideConsentAndSignature && (
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold">Consent &amp; Authorization</CardTitle>
+        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+            <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">Consent &amp; Authorization</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-5">
+          <CardContent className="space-y-5 pt-4">
             <div className="space-y-3">
               <Label className="text-sm font-semibold block">Privacy Policy{reqMark}</Label>
               <div className="p-4 rounded-xl bg-muted/30 border text-xs text-muted-foreground space-y-3 leading-relaxed">
@@ -1175,20 +1183,56 @@ export default function CrbclIntakeFormBody({
               </label>
             </div>
 
-            <div className="space-y-2.5 pt-2 border-t">
-              <Label className="text-sm font-semibold flex items-center gap-1.5">
-                <PenTool className="w-4 h-4 text-primary" />
-                <span>Signature{reqMark}</span>
-              </Label>
-              <p className="text-xs text-muted-foreground leading-relaxed">
-                By signing below, I certify that the information provided in this form is accurate and true to the best of my knowledge. I have read and understand CRBCL's privacy statement and consent to the use of the information provided on this form to open a file for services.
-              </p>
-              <IntakeSignaturePad
-                value={state.signature_data_url}
-                onChange={(url) => setField({ signature_data_url: url })}
-                allowSavedSignature={allowSavedSignature}
-              />
-            </div>
+            {applicantSignatureReadOnlyUrl && (
+              <div className="space-y-2 pt-2 border-t">
+                <Label className="text-sm font-semibold flex items-center gap-1.5">
+                  <PenTool className="w-4 h-4 text-[#7A1C1C]" />
+                  <span>Applicant Signature (Submitted)</span>
+                </Label>
+                <div className="rounded-xl border border-[#E8E0DA] bg-white p-3 inline-flex">
+                  <img
+                    src={applicantSignatureReadOnlyUrl}
+                    alt="Applicant Signature"
+                    className="max-h-28 w-auto object-contain"
+                  />
+                </div>
+              </div>
+            )}
+
+            {onStaffSignatureChange ? (
+              <div className="space-y-2.5 pt-2 border-t">
+                <Label className="text-sm font-semibold flex items-center gap-1.5">
+                  <PenTool className="w-4 h-4 text-[#7A1C1C]" />
+                  <span>
+                    Intake Staff Signature
+                    {requireStaffSignature && <span className="text-destructive">*</span>}
+                  </span>
+                </Label>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  By signing below, I certify that the information provided in this form is accurate and true to the best of my knowledge. I have read and understand CRBCL's privacy statement and consent to the use of the information provided on this form to open a file for services.
+                </p>
+                <IntakeSignaturePad
+                  value={staffSignatureValue}
+                  onChange={onStaffSignatureChange}
+                  allowSavedSignature={allowSavedSignature}
+                />
+              </div>
+            ) : (
+              <div className="space-y-2.5 pt-2 border-t">
+                <Label className="text-sm font-semibold flex items-center gap-1.5">
+                  <PenTool className="w-4 h-4 text-primary" />
+                  <span>Signature{reqMark}</span>
+                </Label>
+                <p className="text-xs text-muted-foreground leading-relaxed">
+                  By signing below, I certify that the information provided in this form is accurate and true to the best of my knowledge. I have read and understand CRBCL's privacy statement and consent to the use of the information provided on this form to open a file for services.
+                </p>
+                <IntakeSignaturePad
+                  value={state.signature_data_url}
+                  onChange={(url) => setField({ signature_data_url: url })}
+                  allowSavedSignature={allowSavedSignature}
+                />
+              </div>
+            )}
 
             {footerSlot && <div className="pt-4 border-t">{footerSlot}</div>}
           </CardContent>
@@ -1228,7 +1272,7 @@ export default function CrbclIntakeFormBody({
                   onValueChange={(val) => setChildDraft({ ...childDraft, gender: val })}
                 >
                   <SelectTrigger>
-                    <SelectValue placeholder="Select gender" />
+                    <SelectValue placeholder="Select..." />
                   </SelectTrigger>
                   <SelectContent>
                     {CRBCL_GENDER_OPTIONS.map((g) => (

@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
-  Inbox, Plus, Trash2, ArrowLeft, AlertTriangle, Users, FileText, Lock, UserPlus, MapPin
+  Inbox, Plus, Trash2, ArrowLeft, AlertTriangle, Users, FileText, Lock, UserPlus, MapPin, Loader2
 } from "lucide-react";
+import { api } from "@/api";
+import crbclEmblem from "@/assets/crbcl-emblem.png";
 import { referralsApi } from "@/api/referrals";
 import { clientsApi } from "@/api/clients";
 import { Button } from "@/components/ui/button";
@@ -37,17 +39,21 @@ export default function NewIntake() {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams] = useSearchParams();
+  const submissionId = searchParams.get("submissionId");
   const isReferral = searchParams.get("type") === "referral";
   const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
+  const returnQueuePath = "/intake-contact-us";
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
+  const [loadingSubmission, setLoadingSubmission] = useState(Boolean(submissionId));
+  const [loadedSubmission, setLoadedSubmission] = useState(null);
 
   // Section 1: Form State
   const [receivedDate, setReceivedDate] = useState(new Date().toISOString().split("T")[0]);
-  const [receivedMethod, setReceivedMethod] = useState("phone");
+  const [receivedMethod, setReceivedMethod] = useState("");
   const [priority, setPriority] = useState("");
   const [priorityError, setPriorityError] = useState(false);
-  const [riskLevel, setRiskLevel] = useState("Moderate");
+  const [riskLevel, setRiskLevel] = useState("");
   const [community, setCommunity] = useState("");
   const [originAgency, setOriginAgency] = useState("");
   const [additionalNotes, setAdditionalNotes] = useState("");
@@ -60,7 +66,7 @@ export default function NewIntake() {
   const [isAnonymous, setIsAnonymous] = useState(false);
   const [isMandated, setIsMandated] = useState(false);
   const [wantsNotification, setWantsNotification] = useState(false);
-  const [preferredContactMethod, setPreferredContactMethod] = useState("phone");
+  const [preferredContactMethod, setPreferredContactMethod] = useState("");
   const [reporterName, setReporterName] = useState("");
   const [reporterOrg, setReporterOrg] = useState("");
   const [reporterPhone, setReporterPhone] = useState("");
@@ -72,7 +78,7 @@ export default function NewIntake() {
   const [people, setPeople] = useState([]);
   const [availablePersons, setAvailablePersons] = useState([]);
   const [selectedPersonId, setSelectedPersonId] = useState("");
-  const [personRole, setPersonRole] = useState("child");
+  const [personRole, setPersonRole] = useState("");
   const [relationshipToChild, setRelationshipToChild] = useState("");
   const [isPrimaryCaregiver, setIsPrimaryCaregiver] = useState(false);
   const [isSubjectOfConcern, setIsSubjectOfConcern] = useState(false);
@@ -83,14 +89,14 @@ export default function NewIntake() {
   const [newPersonFirstName, setNewPersonFirstName] = useState("");
   const [newPersonLastName, setNewPersonLastName] = useState("");
   const [newPersonDob, setNewPersonDob] = useState("");
-  const [newPersonGender, setNewPersonGender] = useState("unspecified");
+  const [newPersonGender, setNewPersonGender] = useState("");
   const [newPersonPhone, setNewPersonPhone] = useState("");
-  const [newPersonIndigenousId, setNewPersonIndigenousId] = useState("unspecified");
+  const [newPersonIndigenousId, setNewPersonIndigenousId] = useState("");
   const [newPersonBandNation, setNewPersonBandNation] = useState("");
 
   // Section 4: Concerns
   const [concerns, setConcerns] = useState([
-    { concern_type: "neglect", is_primary: true, severity: "Moderate", description: "" }
+    { concern_type: "", is_primary: true, severity: "", description: "" }
   ]);
 
   // Section 5: Specific Incidents (Optional)
@@ -101,6 +107,8 @@ export default function NewIntake() {
 
   // Section 7: Missing CRBCL Family & Program Intake Questions
   const [crbclForm, setCrbclForm] = useState(() => createEmptyCrBclIntakeState());
+  const [applicantOriginalSignature, setApplicantOriginalSignature] = useState("");
+  const [staffSignature, setStaffSignature] = useState("");
 
   // Load canonical persons for dropdown selection (with safe fallback to clients that have person_id)
   useEffect(() => {
@@ -128,9 +136,105 @@ export default function NewIntake() {
       });
   }, []);
 
+  // Pre-fill comprehensive form when updating an Intake / Contact Us submission
+  useEffect(() => {
+    if (!submissionId) {
+      setLoadingSubmission(false);
+      return;
+    }
+    let active = true;
+    setLoadingSubmission(true);
+    api.frontDesk
+      .getSubmission(submissionId)
+      .then((sub) => {
+        if (!active || !sub) return;
+        setLoadedSubmission(sub);
+        const raw = sub.payload_raw || {};
+        const comp = raw.comprehensive_intake || {};
+        const applicant = raw.applicant || {};
+
+        if (sub.received_at) {
+          setReceivedDate(String(sub.received_at).slice(0, 10));
+        }
+
+        const mappedChannel =
+          comp.received_method ||
+          (sub.source === "public_intake_form" || sub.source === "google_form"
+            ? "electronic"
+            : sub.source === "phone"
+            ? "phone"
+            : sub.source === "walk_in"
+            ? "in_person"
+            : "");
+        setReceivedMethod(mappedChannel);
+
+        setPriority(comp.priority || "");
+        setRiskLevel(comp.risk_level || "");
+        setCommunity(comp.community || applicant.band || applicant.address?.city || "");
+        setOriginAgency(comp.origin_agency || raw.referral_source || "");
+        setAdditionalNotes(sub.front_desk_notes || comp.additional_notes || "");
+        setImmediateSafety(Boolean(comp.immediate_safety_concerns));
+        setLawEnforcement(Boolean(comp.law_enforcement_involved));
+        setPoliceFileNumber(comp.police_file_number || "");
+        setOfficerInfo(comp.officer_info || "");
+
+        const rep = comp.reporter || {};
+        setIsAnonymous(Boolean(rep.is_anonymous));
+        setIsMandated(Boolean(rep.is_mandated_reporter));
+        setWantsNotification(Boolean(rep.wants_notification));
+        setPreferredContactMethod(rep.preferred_contact_method || "");
+        setReporterName(rep.reporter_name || applicant.legal_name || sub.submitter_name || "");
+        setReporterOrg(rep.organization || "");
+        setReporterPhone(rep.phone || applicant.phone || sub.submitter_phone || "");
+        setReporterEmail(rep.email || applicant.email || sub.submitter_email || "");
+        setReporterRelationship(
+          rep.relationship_to_family || applicant.relationship_to_children || sub.submitter_relationship || ""
+        );
+        setReporterNotes(rep.reporter_notes || "");
+
+        if (Array.isArray(comp.concerns) && comp.concerns.length > 0) {
+          setConcerns(comp.concerns);
+        }
+        if (Array.isArray(comp.incidents) && comp.incidents.length > 0) {
+          setIncidents(comp.incidents);
+        }
+
+        const composedSummary =
+          comp.summary ||
+          [raw.requested_supports, raw.family_history].filter(Boolean).join("\n\n") ||
+          sub.details ||
+          sub.summary ||
+          "";
+        setSummary(composedSummary);
+
+        setCrbclForm(createEmptyCrBclIntakeState(raw));
+        setApplicantOriginalSignature(raw.signature_data_url || "");
+        setStaffSignature(raw.staff_signature_data_url || "");
+      })
+      .catch((err) => {
+        if (!active) return;
+        toast({
+          title: "Failed to load submission",
+          description: err?.message || "Could not load submitted form details.",
+          variant: "destructive",
+        });
+      })
+      .finally(() => {
+        if (active) setLoadingSubmission(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [submissionId]);
+
   const handleAddPerson = () => {
     if (!selectedPersonId) {
       toast({ title: "Select a person", description: "Please select an existing person or register a new individual", variant: "destructive" });
+      return;
+    }
+    if (!personRole) {
+      toast({ title: "Role required", description: "Please select Role in Intake before adding this person", variant: "destructive" });
       return;
     }
     const person = availablePersons.find((p) => p.id === selectedPersonId);
@@ -155,6 +259,7 @@ export default function NewIntake() {
     ]);
 
     setSelectedPersonId("");
+    setPersonRole("");
     setRelationshipToChild("");
     setIsPrimaryCaregiver(false);
     setIsSubjectOfConcern(false);
@@ -169,6 +274,14 @@ export default function NewIntake() {
       });
       return;
     }
+    if (!personRole) {
+      toast({
+        title: "Role required",
+        description: "Please select Role in Intake below before registering a person",
+        variant: "destructive",
+      });
+      return;
+    }
 
     try {
       setCreatingPerson(true);
@@ -176,9 +289,9 @@ export default function NewIntake() {
         first_name: newPersonFirstName.trim(),
         last_name: newPersonLastName.trim(),
         date_of_birth: newPersonDob || undefined,
-        gender: newPersonGender !== "unspecified" ? newPersonGender : undefined,
+        gender: newPersonGender || undefined,
         phone: newPersonPhone.trim() || undefined,
-        indigenous_identity: newPersonIndigenousId !== "unspecified" ? newPersonIndigenousId : undefined,
+        indigenous_identity: newPersonIndigenousId || undefined,
         band_nation: newPersonBandNation.trim() || undefined,
       });
 
@@ -203,10 +316,11 @@ export default function NewIntake() {
       setNewPersonFirstName("");
       setNewPersonLastName("");
       setNewPersonDob("");
-      setNewPersonGender("unspecified");
+      setNewPersonGender("");
       setNewPersonPhone("");
-      setNewPersonIndigenousId("unspecified");
+      setNewPersonIndigenousId("");
       setNewPersonBandNation("");
+      setPersonRole("");
       setRelationshipToChild("");
       setIsPrimaryCaregiver(false);
       setIsSubjectOfConcern(false);
@@ -234,7 +348,7 @@ export default function NewIntake() {
   const handleAddConcern = () => {
     setConcerns([
       ...concerns,
-      { concern_type: "welfare_concern", is_primary: false, severity: "Moderate", description: "" },
+      { concern_type: "", is_primary: false, severity: "", description: "" },
     ]);
   };
 
@@ -270,6 +384,24 @@ export default function NewIntake() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!receivedMethod) {
+      toast({
+        title: "Intake Channel Required",
+        description: "Please select an Intake Channel before submitting.",
+        variant: "destructive",
+      });
+      document.getElementById("receivedMethod")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+    const invalidConcern = concerns.find((c) => c.concern_type && !c.severity);
+    if (invalidConcern) {
+      toast({
+        title: "Concern Severity Required",
+        description: "Please select a Severity for each screening concern.",
+        variant: "destructive",
+      });
+      return;
+    }
     if (!summary.trim()) {
       toast({ title: "Summary required", description: "Please enter an intake narrative summary", variant: "destructive" });
       return;
@@ -286,6 +418,14 @@ export default function NewIntake() {
         el.scrollIntoView({ behavior: "smooth", block: "center" });
         el.focus?.();
       }
+      return;
+    }
+    if (submissionId && !staffSignature) {
+      toast({
+        title: "Staff Signature Required",
+        description: "Please provide or apply your Intake Staff Signature before submitting.",
+        variant: "destructive",
+      });
       return;
     }
 
@@ -308,12 +448,73 @@ export default function NewIntake() {
         crbclForm.requested_supports?.trim() ||
         crbclForm.professionals_involved?.length > 0 ||
         crbclForm.privacy_consent ||
-        crbclForm.signature_data_url
+        crbclForm.signature_data_url ||
+        applicantOriginalSignature ||
+        staffSignature
       );
+
+      const filteredConcerns = concerns
+        .filter((c) => c.concern_type)
+        .map((c) => ({
+          concern_type: c.concern_type,
+          is_primary: c.is_primary,
+          severity: c.severity || "Moderate",
+          description: c.description.trim() || undefined,
+        }));
+
+      const reporterObj = {
+        is_anonymous: isAnonymous,
+        is_mandated_reporter: isMandated,
+        wants_notification: wantsNotification,
+        reporter_name: isAnonymous ? undefined : reporterName.trim() || undefined,
+        organization: reporterOrg.trim() || undefined,
+        phone: isAnonymous ? undefined : reporterPhone.trim() || undefined,
+        email: isAnonymous ? undefined : reporterEmail.trim() || undefined,
+        preferred_contact_method: isAnonymous ? undefined : preferredContactMethod || undefined,
+        relationship_to_family: reporterRelationship.trim() || undefined,
+        reporter_notes: reporterNotes.trim() || undefined,
+      };
+
+      const filteredIncidents = incidents
+        .filter((inc) => inc.description.trim())
+        .map((inc) => ({
+          incident_date: inc.incident_date || undefined,
+          location_description: inc.location_description.trim() || undefined,
+          community: inc.community.trim() || undefined,
+          description: inc.description.trim(),
+          immediate_danger: Boolean(inc.immediate_danger),
+          law_enforcement_involved: lawEnforcement,
+          police_file_number: lawEnforcement ? policeFileNumber.trim() || undefined : undefined,
+          officer_info: lawEnforcement ? officerInfo.trim() || undefined : undefined,
+        }));
+
+      const structuredCrBclPayload = buildCrBclIntakePayload(crbclForm);
+      if (submissionId && applicantOriginalSignature) {
+        structuredCrBclPayload.signature_data_url = applicantOriginalSignature;
+      }
+
+      const comprehensiveSnapshot = {
+        received_date: receivedDate,
+        received_method: receivedMethod,
+        priority,
+        risk_level: riskLevel || null,
+        community: community.trim() || crbclApplicant.band?.trim() || null,
+        origin_agency: originAgency.trim() || crbclForm.referral_source || null,
+        additional_notes: additionalNotes.trim() || null,
+        immediate_safety_concerns: immediateSafety,
+        law_enforcement_involved: lawEnforcement,
+        police_file_number: lawEnforcement ? policeFileNumber.trim() || null : null,
+        officer_info: lawEnforcement ? officerInfo.trim() || null : null,
+        reporter: reporterObj,
+        concerns: filteredConcerns,
+        incidents: filteredIncidents,
+        summary: summary.trim(),
+      };
 
       const notesPayload = hasCrBclData
         ? JSON.stringify({
-            ...buildCrBclIntakePayload(crbclForm),
+            ...structuredCrBclPayload,
+            ...(staffSignature ? { staff_signature_data_url: staffSignature } : {}),
             additional_notes: additionalNotes.trim() || undefined,
           })
         : additionalNotes.trim() || undefined;
@@ -322,7 +523,7 @@ export default function NewIntake() {
         received_date: receivedDate,
         received_method: receivedMethod,
         priority,
-        risk_level: riskLevel,
+        risk_level: riskLevel || undefined,
         community: community.trim() || crbclApplicant.band?.trim() || undefined,
         origin_agency: originAgency.trim() || crbclForm.referral_source || undefined,
         notes: notesPayload,
@@ -331,18 +532,7 @@ export default function NewIntake() {
         law_enforcement_involved: lawEnforcement,
         law_enforcement_file_number: lawEnforcement ? policeFileNumber.trim() || undefined : undefined,
         law_enforcement_officer_info: lawEnforcement ? officerInfo.trim() || undefined : undefined,
-        reporter: {
-          is_anonymous: isAnonymous,
-          is_mandated_reporter: isMandated,
-          wants_notification: wantsNotification,
-          reporter_name: isAnonymous ? undefined : reporterName.trim() || undefined,
-          organization: reporterOrg.trim() || undefined,
-          phone: isAnonymous ? undefined : reporterPhone.trim() || undefined,
-          email: isAnonymous ? undefined : reporterEmail.trim() || undefined,
-          preferred_contact_method: isAnonymous ? undefined : preferredContactMethod || undefined,
-          relationship_to_family: reporterRelationship.trim() || undefined,
-          reporter_notes: reporterNotes.trim() || undefined,
-        },
+        reporter: reporterObj,
         people: people.map((p) => ({
           person_id: p.person_id,
           role: p.role,
@@ -350,25 +540,58 @@ export default function NewIntake() {
           is_primary_caregiver: p.is_primary_caregiver,
           is_subject_of_concern: p.is_subject_of_concern,
         })),
-        concerns: concerns.map((c) => ({
-          concern_type: c.concern_type,
-          is_primary: c.is_primary,
-          severity: c.severity,
-          description: c.description.trim() || undefined,
-        })),
-        incidents: incidents
-          .filter((inc) => inc.description.trim())
-          .map((inc) => ({
-            incident_date: inc.incident_date || undefined,
-            location_description: inc.location_description.trim() || undefined,
-            community: inc.community.trim() || undefined,
-            description: inc.description.trim(),
-            immediate_danger: Boolean(inc.immediate_danger),
-            law_enforcement_involved: lawEnforcement,
-            police_file_number: lawEnforcement ? policeFileNumber.trim() || undefined : undefined,
-            officer_info: lawEnforcement ? officerInfo.trim() || undefined : undefined,
-          })),
+        concerns: filteredConcerns,
+        incidents: filteredIncidents,
       };
+
+      if (submissionId) {
+        await api.frontDesk.updateSubmission(submissionId, {
+          front_desk_notes: additionalNotes.trim() || null,
+          urgency: priority === "Crisis" ? "Critical" : priority,
+          summary: summary.trim(),
+          payload_raw: {
+            ...(loadedSubmission?.payload_raw || {}),
+            ...structuredCrBclPayload,
+            staff_signature_data_url: staffSignature,
+            comprehensive_intake: comprehensiveSnapshot,
+          },
+        });
+
+        if (!loadedSubmission?.resulting_referral_id) {
+          try {
+            const created = await referralsApi.create(payload);
+            if (created?.id) {
+              await api.frontDesk.updateSubmission(submissionId, {
+                resulting_referral_id: created.id,
+                resulting_referral_number: created.referral_number,
+              });
+              toast({
+                title: "Intake Form Updated & Submitted",
+                description: `Submission updated and Referral #${created.referral_number || "Draft"} created.`,
+              });
+              navigate(`${basePath}/${created.id}`);
+              return;
+            }
+          } catch (refErr) {
+            if (refErr?.status === 403) {
+              toast({
+                title: "Intake Form Updated",
+                description: `${loadedSubmission?.submission_number || "Submission"} details and staff signature saved.`,
+              });
+              navigate(returnQueuePath);
+              return;
+            }
+            throw refErr;
+          }
+        }
+
+        toast({
+          title: "Intake Form Updated",
+          description: `${loadedSubmission?.submission_number || "Submission"} details and staff signature saved.`,
+        });
+        navigate(returnQueuePath);
+        return;
+      }
 
       const created = await referralsApi.create(payload);
       if (!created?.id) {
@@ -383,8 +606,8 @@ export default function NewIntake() {
       navigate(`${basePath}/${created.id}`);
     } catch (err) {
       toast({
-        title: "Failed to create intake",
-        description: err.message || "An error occurred while saving the referral",
+        title: "Failed to save intake",
+        description: err.message || "An error occurred while saving the form",
         variant: "destructive",
       });
     } finally {
@@ -392,111 +615,191 @@ export default function NewIntake() {
     }
   };
 
+  if (loadingSubmission) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center">
+        <Loader2 className="w-8 h-8 animate-spin text-[#7A1C1C]" />
+      </div>
+    );
+  }
+
+  const initialPrioritySection = (
+    <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+      <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+        <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">
+          Initial Priority <span className="text-destructive">*</span>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="pt-4">
+        <div className="space-y-1.5 max-w-md">
+          <Label htmlFor="priority">
+            Initial Priority <span className="text-destructive">*</span>
+          </Label>
+          <Select
+            value={priority}
+            onValueChange={(val) => {
+              setPriority(val);
+              setPriorityError(false);
+            }}
+          >
+            <SelectTrigger
+              id="priority"
+              className={
+                priorityError && !priority
+                  ? "border-destructive ring-1 ring-destructive"
+                  : ""
+              }
+            >
+              <SelectValue placeholder="Select..." />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="Crisis">Crisis (Immediate Safety Intervention)</SelectItem>
+              <SelectItem value="High">High (Within 24 Hours)</SelectItem>
+              <SelectItem value="Medium">Medium (Standard Assessment)</SelectItem>
+              <SelectItem value="Low">Low (Routine Support)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </CardContent>
+    </Card>
+  );
+
   return (
-    <div className="max-w-5xl mx-auto space-y-6 pb-16">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b pb-4">
-        <div className="flex items-center gap-3">
-          <Button type="button" variant="ghost" size="icon" onClick={() => navigate(basePath)}>
-            <ArrowLeft className="w-5 h-5" />
-          </Button>
-          <div>
+    <div className="min-h-screen bg-[#FAF8F5] py-6 px-3 sm:px-6 pb-16">
+      <div className="max-w-4xl mx-auto">
+        {/* Branded CRBCL Form Header Banner */}
+        <div className="bg-[#7A1C1C] text-white rounded-t-xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm">
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              onClick={() => navigate(submissionId ? returnQueuePath : basePath)}
+              className="text-white hover:bg-white/15 hover:text-white"
+            >
+              <ArrowLeft className="w-5 h-5" />
+            </Button>
+            <img
+              src={crbclEmblem}
+              alt="Chief Red Bear Children's Lodge"
+              className="w-10 h-10 object-contain"
+            />
+            <div>
+              <div className="text-base font-bold tracking-tight">Chief Red Bear</div>
+              <div className="text-[10px] uppercase tracking-widest opacity-90">
+                Children&apos;s Lodge
+              </div>
+            </div>
+          </div>
+          {loadedSubmission?.submission_number && (
+            <Badge className="bg-white/15 text-white border-white/25 font-mono text-xs">
+              {loadedSubmission.submission_number}
+            </Badge>
+          )}
+        </div>
+
+        <div className="bg-white rounded-b-xl border border-t-0 border-[#E8E0DA] shadow-sm p-5 sm:p-8 space-y-6">
+          <div className="border-b border-[#EFEAE6] pb-4">
             <div className="flex items-center gap-2 mb-1">
-              <Badge variant="outline" className="text-xs bg-primary/10 text-primary border-primary/20">
-                {isReferral ? "Community Referral" : "Intake Referral"}
+              <Badge variant="outline" className="text-xs bg-[#7A1C1C]/10 text-[#7A1C1C] border-[#7A1C1C]/20">
+                {submissionId
+                  ? "Update Submitted Intake Form"
+                  : isReferral
+                  ? "Community Referral"
+                  : "Intake Referral"}
               </Badge>
             </div>
             <h1 className="text-2xl font-bold font-heading text-foreground">
-              {isReferral ? "Initiate Community Referral" : "Log New Intake Referral"}
+              {submissionId
+                ? `CRBCL Intake Referral Form — ${loadedSubmission?.submission_number || ""}`
+                : isReferral
+                ? "Initiate Community Referral"
+                : "Log New Intake Referral"}
             </h1>
-            <p className="text-xs text-muted-foreground">
-              {isReferral
-                ? "Connect individuals and families to lodge navigation services, community resources, and programs"
-                : "Capture front-door referral details, confidential reporter, involved persons, incidents, and screening concerns"}
+            <p className="text-xs text-muted-foreground mt-1">
+              <span className="text-destructive font-semibold">&quot;*&quot;</span> indicates required fields
             </p>
           </div>
-        </div>
-      </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6">
-        {/* Section 1: Referral Channel & Details */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <Inbox className="w-4 h-4 text-primary" />
-              <span>1. Intake Reception & Origin</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="receivedDate">Received Date *</Label>
-                <Input
-                  id="receivedDate"
-                  type="date"
-                  value={receivedDate}
-                  onChange={(e) => setReceivedDate(e.target.value)}
-                  required
-                />
-              </div>
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* Section 1: Referral Channel & Details */}
+            <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+              <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
+                  <Inbox className="w-4 h-4 text-[#7A1C1C]" />
+                  <span>1. Intake Reception & Origin</span>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4 pt-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="receivedDate">Received Date *</Label>
+                    <Input
+                      id="receivedDate"
+                      type="date"
+                      value={receivedDate}
+                      onChange={(e) => setReceivedDate(e.target.value)}
+                      required
+                    />
+                  </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="receivedMethod">Intake Channel *</Label>
-                <Select value={receivedMethod} onValueChange={setReceivedMethod}>
-                  <SelectTrigger id="receivedMethod">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="phone">Telephone Call</SelectItem>
-                    <SelectItem value="in_person">In Person / Walk-In</SelectItem>
-                    <SelectItem value="electronic">Electronic / Web Portal</SelectItem>
-                    <SelectItem value="law_enforcement">Law Enforcement / Police</SelectItem>
-                    <SelectItem value="school">School / Educator</SelectItem>
-                    <SelectItem value="healthcare">Healthcare / Hospital</SelectItem>
-                    <SelectItem value="self_referral">Child / Youth Self-Referral</SelectItem>
-                    <SelectItem value="community_member">Community Member / Relative</SelectItem>
-                    <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="receivedMethod">Intake Channel *</Label>
+                    <Select value={receivedMethod} onValueChange={setReceivedMethod}>
+                      <SelectTrigger id="receivedMethod">
+                        <SelectValue placeholder="Select..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="phone">Telephone Call</SelectItem>
+                        <SelectItem value="in_person">In Person / Walk-In</SelectItem>
+                        <SelectItem value="electronic">Electronic / Web Portal</SelectItem>
+                        <SelectItem value="law_enforcement">Law Enforcement / Police</SelectItem>
+                        <SelectItem value="school">School / Educator</SelectItem>
+                        <SelectItem value="healthcare">Healthcare / Hospital</SelectItem>
+                        <SelectItem value="self_referral">Child / Youth Self-Referral</SelectItem>
+                        <SelectItem value="community_member">Community Member / Relative</SelectItem>
+                        <SelectItem value="other">Other</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="community">Nation / Community</Label>
-                <Input
-                  id="community"
-                  placeholder="e.g. Muscowpetung Saulteaux Nation, Regina"
-                  value={community}
-                  onChange={(e) => setCommunity(e.target.value)}
-                />
-              </div>
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="community">Nation / Community</Label>
+                    <Input
+                      id="community"
+                      placeholder="e.g. Muscowpetung Saulteaux Nation, Regina"
+                      value={community}
+                      onChange={(e) => setCommunity(e.target.value)}
+                    />
+                  </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="originAgency">Originating Agency / Source</Label>
-                <Input
-                  id="originAgency"
-                  placeholder="e.g. Ministry of Social Services, Tribal Council"
-                  value={originAgency}
-                  onChange={(e) => setOriginAgency(e.target.value)}
-                />
-              </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="originAgency">Originating Agency / Source</Label>
+                    <Input
+                      id="originAgency"
+                      placeholder="e.g. Ministry of Social Services, Tribal Council"
+                      value={originAgency}
+                      onChange={(e) => setOriginAgency(e.target.value)}
+                    />
+                  </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="riskLevel">Risk Assessment Level</Label>
-                <Select value={riskLevel} onValueChange={setRiskLevel}>
-                  <SelectTrigger id="riskLevel">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Critical">Critical</SelectItem>
-                    <SelectItem value="High">High</SelectItem>
-                    <SelectItem value="Moderate">Moderate</SelectItem>
-                    <SelectItem value="Low">Low</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="riskLevel">Risk Assessment Level</Label>
+                    <Select value={riskLevel} onValueChange={setRiskLevel}>
+                      <SelectTrigger id="riskLevel">
+                        <SelectValue placeholder="Select..." />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="Critical">Critical</SelectItem>
+                        <SelectItem value="High">High</SelectItem>
+                        <SelectItem value="Moderate">Moderate</SelectItem>
+                        <SelectItem value="Low">Low</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="additionalNotes">Additional Intake Notes</Label>
@@ -559,9 +862,9 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 2: Confidential Reporter */}
-        <Card className="border shadow-sm border-amber-200/60 bg-amber-50/10">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold flex items-center justify-between">
+        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+            <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Lock className="w-4 h-4 text-amber-600" />
                 <span>2. Confidential Reporter Information</span>
@@ -570,11 +873,11 @@ export default function NewIntake() {
                 Protected by Privacy Rules
               </Badge>
             </CardTitle>
-            <CardDescription className="text-xs">
+            <CardDescription className="text-xs pl-3.5">
               Reporter identity is strictly confidential and protected by backend authorization.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 pt-4">
             <div className="flex flex-wrap items-center gap-6 pb-2 border-b">
               <div className="flex items-center space-x-2">
                 <Checkbox
@@ -659,7 +962,7 @@ export default function NewIntake() {
                   <Label htmlFor="repContactMethod">Preferred Contact Method</Label>
                   <Select value={preferredContactMethod} onValueChange={setPreferredContactMethod}>
                     <SelectTrigger id="repContactMethod">
-                      <SelectValue />
+                      <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="phone">Telephone Call</SelectItem>
@@ -700,15 +1003,15 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 3: Involved Persons */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
+        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
               <div>
-                <CardTitle className="text-base font-semibold flex items-center gap-2">
-                  <Users className="w-4 h-4 text-primary" />
+                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[#7A1C1C]" />
                   <span>3. Involved Individuals & Family Members</span>
                 </CardTitle>
-                <CardDescription className="text-xs">
+                <CardDescription className="text-xs pl-3.5">
                   Link existing canonical person records or quickly register a new person for this intake.
                 </CardDescription>
               </div>
@@ -724,7 +1027,7 @@ export default function NewIntake() {
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="space-y-4 pt-4">
             {/* Inline Quick Register Sub-Form */}
             {showQuickRegister && (
               <div className="p-4 border border-primary/25 bg-primary/5 rounded-lg space-y-3">
@@ -767,10 +1070,9 @@ export default function NewIntake() {
                     <Label className="text-xs">Gender</Label>
                     <Select value={newPersonGender} onValueChange={setNewPersonGender}>
                       <SelectTrigger className="h-9 bg-background">
-                        <SelectValue />
+                        <SelectValue placeholder="Select..." />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="unspecified">Unspecified</SelectItem>
                         <SelectItem value="Female">Female</SelectItem>
                         <SelectItem value="Male">Male</SelectItem>
                         <SelectItem value="Non-binary">Non-binary</SelectItem>
@@ -791,10 +1093,9 @@ export default function NewIntake() {
                     <Label className="text-xs">Indigenous Identity</Label>
                     <Select value={newPersonIndigenousId} onValueChange={setNewPersonIndigenousId}>
                       <SelectTrigger className="h-9 bg-background">
-                        <SelectValue />
+                        <SelectValue placeholder="Select..." />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="unspecified">Unspecified</SelectItem>
                         <SelectItem value="First Nations">First Nations</SelectItem>
                         <SelectItem value="Métis">Métis</SelectItem>
                         <SelectItem value="Inuit">Inuit</SelectItem>
@@ -866,7 +1167,7 @@ export default function NewIntake() {
                   <Label className="text-xs">Role in Intake</Label>
                   <Select value={personRole} onValueChange={setPersonRole}>
                     <SelectTrigger className="h-9">
-                      <SelectValue />
+                      <SelectValue placeholder="Select..." />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="child">Child / Youth (Subject of Intake)</SelectItem>
@@ -989,15 +1290,15 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 4: Structured Concerns */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
+        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base font-semibold flex items-center gap-2">
+                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 text-amber-500" />
                   <span>4. Structured Screening Concerns</span>
                 </CardTitle>
-                <CardDescription className="text-xs">
+                <CardDescription className="text-xs pl-3.5">
                   Categorized safety concerns and allegations. Exactly one must be marked Primary.
                 </CardDescription>
               </div>
@@ -1007,7 +1308,7 @@ export default function NewIntake() {
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 pt-4">
             {concerns.map((c, idx) => (
               <div key={idx} className="p-3 border rounded-lg bg-muted/10 space-y-2">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3">
@@ -1022,7 +1323,7 @@ export default function NewIntake() {
                       }}
                     >
                       <SelectTrigger className="h-9">
-                        <SelectValue />
+                        <SelectValue placeholder="Select..." />
                       </SelectTrigger>
                       <SelectContent>
                         {CONCERN_TYPES.map((ct) => (
@@ -1043,7 +1344,7 @@ export default function NewIntake() {
                       }}
                     >
                       <SelectTrigger className="h-9">
-                        <SelectValue />
+                        <SelectValue placeholder="Select..." />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="Low">Low</SelectItem>
@@ -1098,15 +1399,15 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 5: Specific Incident Details (Optional) */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
+        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
             <div className="flex items-center justify-between">
               <div>
-                <CardTitle className="text-base font-semibold flex items-center gap-2">
-                  <MapPin className="w-4 h-4 text-primary" />
+                <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
+                  <MapPin className="w-4 h-4 text-[#7A1C1C]" />
                   <span>5. Specific Incident Details (Optional)</span>
                 </CardTitle>
-                <CardDescription className="text-xs">
+                <CardDescription className="text-xs pl-3.5">
                   Log discrete incident events, dates, and locations linked to this referral.
                 </CardDescription>
               </div>
@@ -1116,7 +1417,7 @@ export default function NewIntake() {
               </Button>
             </div>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-3 pt-4">
             {incidents.length === 0 ? (
               <p className="text-xs text-muted-foreground italic">
                 No specific incidents added yet. Click "+ Add Incident" if there is a discrete dated event to document.
@@ -1213,14 +1514,14 @@ export default function NewIntake() {
         </Card>
 
         {/* Section 6: Narrative Summary */}
-        <Card className="border shadow-sm">
-          <CardHeader className="pb-3">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <FileText className="w-4 h-4 text-primary" />
+        <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
+          <CardHeader className="pb-3 border-b border-[#EFEAE6]">
+            <CardTitle className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5 flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#7A1C1C]" />
               <span>6. Incident Narrative & Initial Summary *</span>
             </CardTitle>
           </CardHeader>
-          <CardContent>
+          <CardContent className="pt-4">
             <Textarea
               rows={4}
               placeholder="Provide a comprehensive factual summary of the incident or concern reported during intake..."
@@ -1233,8 +1534,8 @@ export default function NewIntake() {
 
         {/* Section 7: CRBCL Family & Service Intake Questions */}
         <div className="pt-2 space-y-4">
-          <div className="border-b pb-2">
-            <h2 className="text-base font-semibold text-foreground">
+          <div className="border-b border-[#EFEAE6] pb-2">
+            <h2 className="text-base font-semibold text-[#1F1A17] border-l-4 border-[#7A1C1C] pl-2.5">
               7. Family Information, Services &amp; Authorization
             </h2>
           </div>
@@ -1243,50 +1544,40 @@ export default function NewIntake() {
             onChange={setCrbclForm}
             allowSavedSignature
             required={false}
-            footerSlot={
-              <div className="space-y-1.5 max-w-md">
-                <Label htmlFor="priority">
-                  Initial Priority <span className="text-destructive">*</span>
-                </Label>
-                <Select
-                  value={priority}
-                  onValueChange={(val) => {
-                    setPriority(val);
-                    setPriorityError(false);
-                  }}
-                >
-                  <SelectTrigger
-                    id="priority"
-                    className={
-                      priorityError && !priority
-                        ? "border-destructive ring-1 ring-destructive"
-                        : ""
-                    }
-                  >
-                    <SelectValue placeholder="Select priority" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Crisis">Crisis (Immediate Safety Intervention)</SelectItem>
-                    <SelectItem value="High">High (Within 24 Hours)</SelectItem>
-                    <SelectItem value="Medium">Medium (Standard Assessment)</SelectItem>
-                    <SelectItem value="Low">Low (Routine Support)</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            }
+            beforeConsentSlot={initialPrioritySection}
+            applicantSignatureReadOnlyUrl={submissionId ? applicantOriginalSignature : null}
+            staffSignatureValue={staffSignature}
+            onStaffSignatureChange={submissionId ? setStaffSignature : null}
+            requireStaffSignature={Boolean(submissionId)}
           />
         </div>
 
         {/* Action Bar */}
-        <div className="flex items-center justify-end gap-3 pt-4 border-t">
-          <Button type="button" variant="outline" onClick={() => navigate(basePath)}>
+        <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#EFEAE6]">
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => navigate(submissionId ? returnQueuePath : basePath)}
+          >
             Cancel
           </Button>
-          <Button type="submit" disabled={submitting} className="min-w-[140px]">
-            {submitting ? "Saving..." : isReferral ? "Create Referral" : "Log Intake Referral"}
+          <Button
+            type="submit"
+            disabled={submitting}
+            className="min-w-[170px] bg-[#7A1C1C] hover:bg-[#611515] text-white"
+          >
+            {submitting
+              ? "Saving..."
+              : submissionId
+              ? "Update & Submit Intake"
+              : isReferral
+              ? "Create Referral"
+              : "Log Intake Referral"}
           </Button>
         </div>
       </form>
+        </div>
+      </div>
     </div>
   );
 }

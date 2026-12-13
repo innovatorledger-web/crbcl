@@ -223,3 +223,5 @@ class FrontDeskSubmissionUpdateRequest(BaseModel):
     details: str | None = None
     front_desk_notes: str | None = None
     payload_raw: dict[str, Any] | None = None
+    resulting_referral_id: uuid.UUID | None = None
+    resulting_referral_number: str | None = None

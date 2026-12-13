@@ -905,9 +905,28 @@ class FrontDeskService:
                 fam_hist = str(merged_raw.get("family_history") or "").strip()
                 submission.details = f"Requested Supports: {req_sup}\n\nFamily History: {fam_hist}".strip()
 
+        prev_status = submission.status
+        if submission.status == "RECEIVED":
+            submission.status = "FRONT_DESK_REVIEW"
+            submission.front_desk_worker_id = user_id
+
+        if payload.resulting_referral_id is not None and submission.resulting_referral_id is None:
+            submission.resulting_referral_id = payload.resulting_referral_id
+            self.db.add(
+                PublicIntakeConversionLink(
+                    submission_id=submission.id,
+                    downstream_entity_type="referral",
+                    downstream_entity_id=payload.resulting_referral_id,
+                    downstream_entity_reference=payload.resulting_referral_number,
+                    created_by_id=user_id,
+                    created_at=datetime.now(UTC),
+                    notes="Linked from Intake / Contact Us comprehensive update form",
+                )
+            )
+
         await self._record_routing_history(
             submission_id=submission.id,
-            previous_status=submission.status,
+            previous_status=prev_status,
             new_status=submission.status,
             previous_destination=submission.destination_department,
             new_destination=submission.destination_department,

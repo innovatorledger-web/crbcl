@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -59,6 +60,8 @@ const STATUS_TABS = [
 ];
 
 export default function FrontDeskDashboard() {
+  const navigate = useNavigate();
+  const location = useLocation();
   const { user } = useAuth();
   const roles = Array.isArray(user?.roles) ? user.roles : (user?.role ? [user.role] : []);
   const isItAdmin =
@@ -207,35 +210,12 @@ export default function FrontDeskDashboard() {
     }
   };
 
-  const handleOpenUpdateForm = async (sub) => {
-    try {
-      const fullSub = sub?.payload_raw ? sub : await api.frontDesk.getSubmission(sub.id);
-      setSelectedSubmission(fullSub);
-      const raw = fullSub?.payload_raw || {};
-      const isStructured = raw?.form_version === "crbcl_intake_v1" || Boolean(raw?.applicant);
-      setUpdateIsStructuredIntake(isStructured);
-      if (isStructured) {
-        setUpdateStructuredState(createEmptyCrBclIntakeState(raw));
-      }
-      setUpdateGenericForm({
-        submitter_name: fullSub.submitter_name || "",
-        submitter_email: fullSub.submitter_email || "",
-        submitter_phone: fullSub.submitter_phone || "",
-        submitter_relationship: fullSub.submitter_relationship || "",
-        urgency: fullSub.urgency || "Medium",
-        inquiry_type: fullSub.inquiry_type || "general_inquiry",
-        summary: fullSub.summary || "",
-        details: fullSub.details || "",
-        front_desk_notes: fullSub.front_desk_notes || "",
-      });
-      setUpdateModalOpen(true);
-    } catch (err) {
-      toast({
-        title: "Error",
-        description: err?.message || "Failed to load form for editing.",
-        variant: "destructive",
-      });
-    }
+  const handleOpenUpdateForm = (sub) => {
+    if (!sub?.id) return;
+    const targetPath = location.pathname.startsWith("/admin")
+      ? `/admin/intake/new?submissionId=${sub.id}`
+      : `/intake/new?submissionId=${sub.id}`;
+    navigate(targetPath);
   };
 
   const handleSaveUpdatedForm = async (e) => {
@@ -986,16 +966,37 @@ export default function FrontDeskDashboard() {
                         )}
                     </div>
 
-                    {selectedSubmission.payload_raw.signature_data_url && (
-                      <div className="pt-2 border-t">
-                        <span className="text-muted-foreground block font-semibold mb-1">Signature</span>
-                        <div className="rounded border bg-white p-2 inline-flex">
-                          <img
-                            src={selectedSubmission.payload_raw.signature_data_url}
-                            alt="Submitted intake signature"
-                            className="max-h-20 w-auto object-contain"
-                          />
-                        </div>
+                    {(selectedSubmission.payload_raw.signature_data_url ||
+                      selectedSubmission.payload_raw.staff_signature_data_url) && (
+                      <div className="pt-2 border-t flex flex-wrap gap-6">
+                        {selectedSubmission.payload_raw.signature_data_url && (
+                          <div>
+                            <span className="text-muted-foreground block font-semibold mb-1">
+                              Applicant Signature
+                            </span>
+                            <div className="rounded border bg-white p-2 inline-flex">
+                              <img
+                                src={selectedSubmission.payload_raw.signature_data_url}
+                                alt="Submitted intake signature"
+                                className="max-h-20 w-auto object-contain"
+                              />
+                            </div>
+                          </div>
+                        )}
+                        {selectedSubmission.payload_raw.staff_signature_data_url && (
+                          <div>
+                            <span className="text-muted-foreground block font-semibold mb-1">
+                              Intake Staff Signature
+                            </span>
+                            <div className="rounded border bg-white p-2 inline-flex">
+                              <img
+                                src={selectedSubmission.payload_raw.staff_signature_data_url}
+                                alt="Intake staff signature"
+                                className="max-h-20 w-auto object-contain"
+                              />
+                            </div>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
