@@ -685,7 +685,7 @@ export default function CrbclIntakeFormBody({
   const reqMark = required ? <span className="text-destructive">*</span> : null;
 
   return (
-    <div className="space-y-6">
+    <div className="intake-light-surface space-y-6 text-[#1A1512]">
       {/* 1. Family Information */}
       <Card className="border border-[#E8E0DA] bg-white shadow-sm rounded-xl">
         <CardHeader className="pb-3 border-b border-[#EFEAE6]">

@@ -664,7 +664,7 @@ export default function NewIntake() {
   );
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5] py-6 px-3 sm:px-6 pb-16">
+    <div className="intake-light-surface min-h-screen bg-[#FAF8F5] text-[#1A1512] py-6 px-3 sm:px-6 pb-16">
       <div className="max-w-4xl mx-auto">
         <div className="bg-white rounded-xl border border-[#E8E0DA] shadow-sm p-5 sm:p-8 space-y-6">
           <div className="border-b border-[#EFEAE6] pb-4 flex items-start gap-3">

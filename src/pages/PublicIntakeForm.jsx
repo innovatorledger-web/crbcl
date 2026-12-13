@@ -44,7 +44,7 @@ export default function PublicIntakeForm() {
 
   if (submittedRecord) {
     return (
-      <div className="min-h-screen bg-[#FAF8F5] py-12 px-4">
+      <div className="intake-light-surface min-h-screen bg-[#FAF8F5] text-[#1A1512] py-12 px-4">
         <div className="max-w-xl mx-auto">
           <Card className="border shadow-md">
             <CardContent className="p-8 text-center space-y-4">
@@ -75,7 +75,7 @@ export default function PublicIntakeForm() {
   }
 
   return (
-    <div className="min-h-screen bg-[#FAF8F5]">
+    <div className="intake-light-surface min-h-screen bg-[#FAF8F5] text-[#1A1512]">
       <header className="bg-[#7A1C1C] text-white py-5 px-4 border-b border-black/10 shadow-sm">
         <div className="max-w-3xl mx-auto flex items-center gap-3">
           <img
