@@ -4,7 +4,6 @@ import {
   Inbox, Plus, Trash2, ArrowLeft, AlertTriangle, Users, FileText, Lock, UserPlus, MapPin, Loader2
 } from "lucide-react";
 import { api } from "@/api";
-import crbclEmblem from "@/assets/crbcl-emblem.png";
 import { referralsApi } from "@/api/referrals";
 import { clientsApi } from "@/api/clients";
 import { Button } from "@/components/ui/button";
@@ -667,58 +666,43 @@ export default function NewIntake() {
   return (
     <div className="min-h-screen bg-[#FAF8F5] py-6 px-3 sm:px-6 pb-16">
       <div className="max-w-4xl mx-auto">
-        {/* Branded CRBCL Form Header Banner */}
-        <div className="bg-[#7A1C1C] text-white rounded-t-xl px-5 py-4 flex items-center justify-between gap-4 shadow-sm">
-          <div className="flex items-center gap-3">
+        <div className="bg-white rounded-xl border border-[#E8E0DA] shadow-sm p-5 sm:p-8 space-y-6">
+          <div className="border-b border-[#EFEAE6] pb-4 flex items-start gap-3">
             <Button
               type="button"
               variant="ghost"
               size="icon"
               onClick={() => navigate(submissionId ? returnQueuePath : basePath)}
-              className="text-white hover:bg-white/15 hover:text-white"
+              className="mt-1 flex-shrink-0"
             >
               <ArrowLeft className="w-5 h-5" />
             </Button>
-            <img
-              src={crbclEmblem}
-              alt="Chief Red Bear Children's Lodge"
-              className="w-10 h-10 object-contain"
-            />
             <div>
-              <div className="text-base font-bold tracking-tight">Chief Red Bear</div>
-              <div className="text-[10px] uppercase tracking-widest opacity-90">
-                Children&apos;s Lodge
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <Badge variant="outline" className="text-xs bg-[#7A1C1C]/10 text-[#7A1C1C] border-[#7A1C1C]/20">
+                  {submissionId
+                    ? "Update Submitted Intake Form"
+                    : isReferral
+                    ? "Community Referral"
+                    : "Intake Referral"}
+                </Badge>
+                {loadedSubmission?.submission_number && (
+                  <Badge variant="outline" className="font-mono text-xs">
+                    {loadedSubmission.submission_number}
+                  </Badge>
+                )}
               </div>
-            </div>
-          </div>
-          {loadedSubmission?.submission_number && (
-            <Badge className="bg-white/15 text-white border-white/25 font-mono text-xs">
-              {loadedSubmission.submission_number}
-            </Badge>
-          )}
-        </div>
-
-        <div className="bg-white rounded-b-xl border border-t-0 border-[#E8E0DA] shadow-sm p-5 sm:p-8 space-y-6">
-          <div className="border-b border-[#EFEAE6] pb-4">
-            <div className="flex items-center gap-2 mb-1">
-              <Badge variant="outline" className="text-xs bg-[#7A1C1C]/10 text-[#7A1C1C] border-[#7A1C1C]/20">
+              <h1 className="text-2xl font-bold font-heading text-foreground">
                 {submissionId
-                  ? "Update Submitted Intake Form"
+                  ? `CRBCL Intake Referral Form — ${loadedSubmission?.submission_number || ""}`
                   : isReferral
-                  ? "Community Referral"
-                  : "Intake Referral"}
-              </Badge>
+                  ? "Initiate Community Referral"
+                  : "Log New Intake Referral"}
+              </h1>
+              <p className="text-xs text-muted-foreground mt-1">
+                <span className="text-destructive font-semibold">&quot;*&quot;</span> indicates required fields
+              </p>
             </div>
-            <h1 className="text-2xl font-bold font-heading text-foreground">
-              {submissionId
-                ? `CRBCL Intake Referral Form — ${loadedSubmission?.submission_number || ""}`
-                : isReferral
-                ? "Initiate Community Referral"
-                : "Log New Intake Referral"}
-            </h1>
-            <p className="text-xs text-muted-foreground mt-1">
-              <span className="text-destructive font-semibold">&quot;*&quot;</span> indicates required fields
-            </p>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-6">
