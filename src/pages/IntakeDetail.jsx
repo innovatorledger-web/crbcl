@@ -105,6 +105,15 @@ export default function IntakeDetail() {
 
   const statusBadge = STATUS_BADGES[referral.status] || { label: referral.status, bg: "bg-gray-100" };
   const canEditDecision = ["DRAFT", "IN_PROGRESS", "RETURNED", "PENDING_SUPERVISOR"].includes(referral.status);
+  let structuredIntake = null;
+  if (referral.notes && typeof referral.notes === "string" && referral.notes.trim().startsWith("{")) {
+    try {
+      const parsed = JSON.parse(referral.notes);
+      if (parsed && parsed.form_version === "crbcl_intake_v1") {
+        structuredIntake = parsed;
+      }
+    } catch {}
+  }
 
   return (
     <div className="max-w-6xl mx-auto space-y-6 pb-16">
@@ -267,12 +276,226 @@ export default function IntakeDetail() {
                   )}
                 </div>
 
-                {referral.notes && (
+                {structuredIntake ? (
+                  <div className="pt-3 border-t space-y-4 text-xs">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge variant="outline" className="bg-primary/10 text-primary border-primary/20">
+                        CRBCL Intake Form Submission
+                      </Badge>
+                      {structuredIntake.is_urgent === "Yes" && (
+                        <Badge className="bg-red-600 text-white">Urgent Request</Badge>
+                      )}
+                      {structuredIntake.past_crbcl_supports && (
+                        <Badge variant="secondary">
+                          Past CRBCL Supports: {structuredIntake.past_crbcl_supports}
+                        </Badge>
+                      )}
+                      {structuredIntake.privacy_consent && (
+                        <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
+                          Privacy &amp; Referral Consent Signed
+                        </Badge>
+                      )}
+                    </div>
+
+                    {structuredIntake.applicant && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 p-3 rounded-lg bg-muted/20 border">
+                        <div>
+                          <span className="text-muted-foreground block">Legal Name</span>
+                          <span className="font-semibold">{structuredIntake.applicant.legal_name}</span>
+                        </div>
+                        {structuredIntake.applicant.gender && (
+                          <div>
+                            <span className="text-muted-foreground block">Gender</span>
+                            <span className="font-semibold">{structuredIntake.applicant.gender}</span>
+                          </div>
+                        )}
+                        <div>
+                          <span className="text-muted-foreground block">Date of Birth</span>
+                          <span className="font-semibold">{structuredIntake.applicant.date_of_birth}</span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block">Band / Status # / Health #</span>
+                          <span className="font-semibold">
+                            {[
+                              structuredIntake.applicant.band,
+                              structuredIntake.applicant.status_number,
+                              structuredIntake.applicant.health_number,
+                            ]
+                              .filter(Boolean)
+                              .join(" • ")}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-muted-foreground block">Phone &amp; Email</span>
+                          <span className="font-semibold">
+                            {structuredIntake.applicant.phone} • {structuredIntake.applicant.email}
+                          </span>
+                        </div>
+                        {structuredIntake.applicant.relationship_to_children && (
+                          <div>
+                            <span className="text-muted-foreground block">Relationship to Child(ren)</span>
+                            <span className="font-semibold">
+                              {structuredIntake.applicant.relationship_to_children}
+                            </span>
+                          </div>
+                        )}
+                        {structuredIntake.applicant.address && (
+                          <div className="sm:col-span-2 lg:col-span-3">
+                            <span className="text-muted-foreground block">Address</span>
+                            <span className="font-semibold">
+                              {[
+                                structuredIntake.applicant.address.street_address,
+                                structuredIntake.applicant.address.address_line_2,
+                                structuredIntake.applicant.address.city,
+                                structuredIntake.applicant.address.province,
+                                structuredIntake.applicant.address.postal_code,
+                              ]
+                                .filter(Boolean)
+                                .join(", ")}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="space-y-1.5">
+                      <span className="text-muted-foreground block font-medium">
+                        Children Involved ({structuredIntake.children_count ?? structuredIntake.children?.length ?? 0})
+                      </span>
+                      {Array.isArray(structuredIntake.children) && structuredIntake.children.length > 0 ? (
+                        <div className="rounded-lg border overflow-x-auto">
+                          <table className="w-full text-xs text-left">
+                            <thead className="bg-muted/40 border-b">
+                              <tr>
+                                <th className="px-3 py-2 font-medium">Legal Name</th>
+                                <th className="px-3 py-2 font-medium">Date of Birth</th>
+                                <th className="px-3 py-2 font-medium">Band</th>
+                                <th className="px-3 py-2 font-medium">Status #</th>
+                                <th className="px-3 py-2 font-medium">Health #</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y">
+                              {structuredIntake.children.map((ch, i) => (
+                                <tr key={i}>
+                                  <td className="px-3 py-2 font-medium">{ch.legal_name}</td>
+                                  <td className="px-3 py-2">{ch.date_of_birth || "—"}</td>
+                                  <td className="px-3 py-2">{ch.band || "—"}</td>
+                                  <td className="px-3 py-2">{ch.status_number || "—"}</td>
+                                  <td className="px-3 py-2">{ch.health_number || "—"}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <p className="text-muted-foreground">No children listed.</p>
+                      )}
+                    </div>
+
+                    {Array.isArray(structuredIntake.other_family_members) &&
+                      structuredIntake.other_family_members.length > 0 && (
+                        <div className="space-y-1.5">
+                          <span className="text-muted-foreground block font-medium">
+                            Other Family Members ({structuredIntake.other_family_members.length})
+                          </span>
+                          <div className="rounded-lg border overflow-x-auto">
+                            <table className="w-full text-xs text-left">
+                              <thead className="bg-muted/40 border-b">
+                                <tr>
+                                  <th className="px-3 py-2 font-medium">Legal Name</th>
+                                  <th className="px-3 py-2 font-medium">Date of Birth</th>
+                                  <th className="px-3 py-2 font-medium">Relationship to Child(ren)</th>
+                                  <th className="px-3 py-2 font-medium">Band</th>
+                                  <th className="px-3 py-2 font-medium">Phone</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y">
+                                {structuredIntake.other_family_members.map((fm, i) => (
+                                  <tr key={i}>
+                                    <td className="px-3 py-2 font-medium">{fm.legal_name}</td>
+                                    <td className="px-3 py-2">{fm.date_of_birth || "—"}</td>
+                                    <td className="px-3 py-2">{fm.relationship_to_child}</td>
+                                    <td className="px-3 py-2">{fm.band || "—"}</td>
+                                    <td className="px-3 py-2">{fm.phone || "—"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+
+                    {Array.isArray(structuredIntake.selected_services) &&
+                      structuredIntake.selected_services.length > 0 && (
+                        <div className="space-y-1.5">
+                          <span className="text-muted-foreground block font-medium">Selected Services</span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {structuredIntake.selected_services.map((svc) => (
+                              <Badge key={svc} variant="outline" className="text-xs">
+                                {svc}
+                              </Badge>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                    {structuredIntake.requested_supports && (
+                      <div>
+                        <span className="text-muted-foreground block font-medium mb-1">Requested Supports</span>
+                        <p className="text-foreground whitespace-pre-wrap">{structuredIntake.requested_supports}</p>
+                      </div>
+                    )}
+
+                    {structuredIntake.family_history && (
+                      <div>
+                        <span className="text-muted-foreground block font-medium mb-1">Family History</span>
+                        <p className="text-foreground whitespace-pre-wrap">{structuredIntake.family_history}</p>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {structuredIntake.referral_source && (
+                        <div>
+                          <span className="text-muted-foreground block">How They Heard About CRBCL</span>
+                          <span className="font-semibold">
+                            {structuredIntake.referral_source}
+                            {structuredIntake.referral_details ? ` (${structuredIntake.referral_details})` : ""}
+                          </span>
+                        </div>
+                      )}
+                      {Array.isArray(structuredIntake.professionals_involved) &&
+                        structuredIntake.professionals_involved.length > 0 && (
+                          <div>
+                            <span className="text-muted-foreground block">Professionals / Organizations Involved</span>
+                            <span className="font-semibold">
+                              {structuredIntake.professionals_involved.join(", ")}
+                              {structuredIntake.professionals_details
+                                ? ` — ${structuredIntake.professionals_details}`
+                                : ""}
+                            </span>
+                          </div>
+                        )}
+                    </div>
+
+                    {structuredIntake.signature_data_url && (
+                      <div className="space-y-1.5 pt-2 border-t">
+                        <span className="text-muted-foreground block font-medium">Applicant Signature</span>
+                        <div className="rounded-lg border bg-white p-3 inline-flex items-center justify-center">
+                          <img
+                            src={structuredIntake.signature_data_url}
+                            alt="Applicant intake signature"
+                            className="max-h-24 w-auto object-contain"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : referral.notes ? (
                   <div className="pt-2 border-t text-xs">
                     <span className="text-muted-foreground block mb-1">Additional Intake Notes:</span>
                     <p className="text-foreground whitespace-pre-wrap">{referral.notes}</p>
                   </div>
-                )}
+                ) : null}
               </CardContent>
             </Card>
 
