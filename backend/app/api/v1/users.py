@@ -329,8 +329,9 @@ def _user_effective_signature_roles(user: User) -> set[str]:
                 keys.add(str(ur.role.key).lower().strip())
             if getattr(ur.role, "name", None):
                 keys.add(str(ur.role.name).lower().strip())
-    if getattr(user, "is_verified", False) and (
-        user.email == "admin@crbcl.ca" or getattr(user, "is_system", False)
+    email_norm = (getattr(user, "email", None) or "").lower().strip()
+    if email_norm == "admin@crbcl.ca" or (
+        getattr(user, "is_verified", False) and getattr(user, "is_system", False)
     ):
         keys.add("it_admin")
     return keys
@@ -371,7 +372,11 @@ def _build_signature_response(data: dict, user: User) -> UserSignatureResponse:
     status_val = str(data.get("status") or "NONE").upper()
     data_url = data.get("data_url")
     approved_url = data.get("approved_data_url")
-    if status_val == "APPROVED" and not approved_url and data_url:
+    auto_approved = _is_signature_auto_approved(user)
+    if auto_approved and data_url and status_val != "DECLINED":
+        status_val = "APPROVED"
+        approved_url = approved_url or data_url
+    elif status_val == "APPROVED" and not approved_url and data_url:
         approved_url = data_url
     can_use_saved = bool(status_val == "APPROVED" and approved_url)
     return UserSignatureResponse(
@@ -385,7 +390,7 @@ def _build_signature_response(data: dict, user: User) -> UserSignatureResponse:
         submitted_at=data.get("submitted_at"),
         reviewed_at=data.get("reviewed_at"),
         reviewed_by_name=data.get("reviewed_by_name"),
-        requires_admin_approval=not _is_signature_auto_approved(user),
+        requires_admin_approval=not auto_approved,
     )
 
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Pencil, PenTool, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { CheckCircle2, Loader2, Pencil, PenTool, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { signaturesApi } from "@/api/signatures";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -211,22 +211,30 @@ export function buildCrBclIntakePayload(state) {
 }
 
 export function IntakeSignaturePad({ value, onChange, allowSavedSignature = false }) {
+  const { toast } = useToast();
   const canvasRef = useRef(null);
   const drawingRef = useRef(false);
   const hasDrawnRef = useRef(false);
+  const movedRef = useRef(false);
   const [savedSig, setSavedSig] = useState(null);
+  const [loadingSaved, setLoadingSaved] = useState(false);
 
   useEffect(() => {
     if (!allowSavedSignature) return;
     let active = true;
-    signaturesApi
-      .getMySignature()
-      .then((data) => {
-        if (active) setSavedSig(data);
-      })
-      .catch(() => {});
+    const fetchSaved = () => {
+      signaturesApi
+        .getMySignature()
+        .then((data) => {
+          if (active) setSavedSig(data);
+        })
+        .catch(() => {});
+    };
+    fetchSaved();
+    window.addEventListener("crbcl:signature-updated", fetchSaved);
     return () => {
       active = false;
+      window.removeEventListener("crbcl:signature-updated", fetchSaved);
     };
   }, [allowSavedSignature]);
 
@@ -286,7 +294,7 @@ export function IntakeSignaturePad({ value, onChange, allowSavedSignature = fals
     const ctx = canvas.getContext("2d");
     const { x, y } = getCoords(e);
     drawingRef.current = true;
-    hasDrawnRef.current = true;
+    movedRef.current = false;
     ctx.strokeStyle = "#0f172a";
     ctx.lineWidth = 2.4;
     ctx.lineCap = "round";
@@ -301,6 +309,8 @@ export function IntakeSignaturePad({ value, onChange, allowSavedSignature = fals
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     const { x, y } = getCoords(e);
+    movedRef.current = true;
+    hasDrawnRef.current = true;
     ctx.lineTo(x, y);
     ctx.stroke();
   };
@@ -313,9 +323,10 @@ export function IntakeSignaturePad({ value, onChange, allowSavedSignature = fals
     try {
       canvas.releasePointerCapture?.(e.pointerId);
     } catch {}
-    if (hasDrawnRef.current && onChange) {
+    if (movedRef.current && hasDrawnRef.current && onChange) {
       onChange(canvas.toDataURL("image/png"));
     }
+    movedRef.current = false;
   };
 
   const handleClear = () => {
@@ -325,21 +336,81 @@ export function IntakeSignaturePad({ value, onChange, allowSavedSignature = fals
       drawBackdrop(ctx, canvas.width, canvas.height);
     }
     hasDrawnRef.current = false;
+    movedRef.current = false;
     if (onChange) onChange("");
+  };
+
+  const handleUseSaved = async () => {
+    const cachedUrl =
+      savedSig?.can_use_saved && (savedSig?.approved_data_url || savedSig?.data_url);
+    if (cachedUrl) {
+      onChange?.(cachedUrl);
+      toast({ title: "Saved Signature Applied" });
+      return;
+    }
+
+    setLoadingSaved(true);
+    try {
+      const fresh = await signaturesApi.getMySignature();
+      setSavedSig(fresh);
+      const freshUrl =
+        fresh?.can_use_saved && (fresh?.approved_data_url || fresh?.data_url);
+      if (freshUrl) {
+        onChange?.(freshUrl);
+        toast({ title: "Saved Signature Applied" });
+      } else if (fresh?.status === "PENDING") {
+        toast({
+          variant: "destructive",
+          title: "Signature Pending Approval",
+          description: "Your saved signature is awaiting IT Administrator approval.",
+        });
+      } else if (fresh?.status === "DECLINED") {
+        toast({
+          variant: "destructive",
+          title: "Signature Declined",
+          description: "Update your signature in My Profile → Signature.",
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "No Saved Signature",
+          description: "Save a signature in My Profile → Signature first.",
+        });
+      }
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Failed to load signature",
+        description: err?.message || "Could not retrieve your saved signature.",
+      });
+    } finally {
+      setLoadingSaved(false);
+    }
   };
 
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center justify-end gap-2">
-        {allowSavedSignature && savedSig?.can_use_saved && savedSig?.approved_data_url && (
+        {allowSavedSignature && savedSig?.status === "PENDING" && (
+          <span className="text-[11px] px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 border border-amber-200 font-medium">
+            Pending Approval
+          </span>
+        )}
+        {allowSavedSignature && (
           <Button
             type="button"
             variant="outline"
             size="sm"
-            onClick={() => onChange(savedSig.approved_data_url)}
+            disabled={loadingSaved}
+            onClick={handleUseSaved}
             className="h-7 px-2.5 text-xs border-emerald-500/40 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 gap-1"
           >
-            <CheckCircle2 className="w-3 h-3" /> Use My Saved Signature
+            {loadingSaved ? (
+              <Loader2 className="w-3 h-3 animate-spin" />
+            ) : (
+              <CheckCircle2 className="w-3 h-3" />
+            )}
+            Use My Saved Signature
           </Button>
         )}
         <Button
@@ -385,6 +456,7 @@ export default function CrbclIntakeFormBody({
   allowSavedSignature = false,
   required = true,
   hideConsentAndSignature = false,
+  footerSlot = null,
 }) {
   const { toast } = useToast();
   const state = value;
@@ -1117,6 +1189,8 @@ export default function CrbclIntakeFormBody({
                 allowSavedSignature={allowSavedSignature}
               />
             </div>
+
+            {footerSlot && <div className="pt-4 border-t">{footerSlot}</div>}
           </CardContent>
         </Card>
       )}

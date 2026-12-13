@@ -45,7 +45,8 @@ export default function NewIntake() {
   // Section 1: Form State
   const [receivedDate, setReceivedDate] = useState(new Date().toISOString().split("T")[0]);
   const [receivedMethod, setReceivedMethod] = useState("phone");
-  const [priority, setPriority] = useState("Medium");
+  const [priority, setPriority] = useState("");
+  const [priorityError, setPriorityError] = useState(false);
   const [riskLevel, setRiskLevel] = useState("Moderate");
   const [community, setCommunity] = useState("");
   const [originAgency, setOriginAgency] = useState("");
@@ -273,6 +274,20 @@ export default function NewIntake() {
       toast({ title: "Summary required", description: "Please enter an intake narrative summary", variant: "destructive" });
       return;
     }
+    if (!priority) {
+      setPriorityError(true);
+      toast({
+        title: "Initial Priority Required",
+        description: "Please select an Initial Priority option before submitting.",
+        variant: "destructive",
+      });
+      const el = document.getElementById("priority");
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.focus?.();
+      }
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -413,7 +428,7 @@ export default function NewIntake() {
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1.5">
                 <Label htmlFor="receivedDate">Received Date *</Label>
                 <Input
@@ -441,21 +456,6 @@ export default function NewIntake() {
                     <SelectItem value="self_referral">Child / Youth Self-Referral</SelectItem>
                     <SelectItem value="community_member">Community Member / Relative</SelectItem>
                     <SelectItem value="other">Other</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label htmlFor="priority">Initial Priority *</Label>
-                <Select value={priority} onValueChange={setPriority}>
-                  <SelectTrigger id="priority">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="Crisis">Crisis (Immediate Safety Intervention)</SelectItem>
-                    <SelectItem value="High">High (Within 24 Hours)</SelectItem>
-                    <SelectItem value="Medium">Medium (Standard Assessment)</SelectItem>
-                    <SelectItem value="Low">Low (Routine Support)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -1243,6 +1243,37 @@ export default function NewIntake() {
             onChange={setCrbclForm}
             allowSavedSignature
             required={false}
+            footerSlot={
+              <div className="space-y-1.5 max-w-md">
+                <Label htmlFor="priority">
+                  Initial Priority <span className="text-destructive">*</span>
+                </Label>
+                <Select
+                  value={priority}
+                  onValueChange={(val) => {
+                    setPriority(val);
+                    setPriorityError(false);
+                  }}
+                >
+                  <SelectTrigger
+                    id="priority"
+                    className={
+                      priorityError && !priority
+                        ? "border-destructive ring-1 ring-destructive"
+                        : ""
+                    }
+                  >
+                    <SelectValue placeholder="Select priority" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="Crisis">Crisis (Immediate Safety Intervention)</SelectItem>
+                    <SelectItem value="High">High (Within 24 Hours)</SelectItem>
+                    <SelectItem value="Medium">Medium (Standard Assessment)</SelectItem>
+                    <SelectItem value="Low">Low (Routine Support)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            }
           />
         </div>
 
