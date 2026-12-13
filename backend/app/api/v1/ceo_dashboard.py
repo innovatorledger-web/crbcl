@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import UTC, date
 from decimal import Decimal
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy import select
@@ -128,11 +131,13 @@ def _parse_ceo_access_pref(raw_value: str | None) -> dict[str, Any]:
 async def _resolve_user_ceo_access(db: AsyncSession, current_user: User) -> CeoDashboardAccessConfig:
     perm_service = PermissionService(db)
     user_roles = await perm_service.get_user_roles(current_user.id)
-    is_verified_ceo = "ceo" in user_roles and current_user.is_active and current_user.is_verified
+    is_active = bool(getattr(current_user, "is_active", True))
+    is_verified = bool(getattr(current_user, "is_verified", True))
+    is_verified_ceo = "ceo" in user_roles and is_active and is_verified
     is_verified_super_admin = (
         await perm_service.is_super_admin(current_user.id)
-        and current_user.is_active
-        and current_user.is_verified
+        and is_active
+        and is_verified
     )
     if is_verified_ceo or is_verified_super_admin:
         return CeoDashboardAccessConfig(
@@ -151,13 +156,18 @@ async def _resolve_user_ceo_access(db: AsyncSession, current_user: User) -> CeoD
             actions=list(ALL_CEO_ACTIONS),
         )
     if any(r in user_roles for r in DELEGATED_EXEC_ROLES):
-        pref_res = await db.execute(
-            select(UserPreference).where(
-                UserPreference.user_id == current_user.id,
-                UserPreference.key == CEO_ACCESS_PREF_KEY,
-            )
-        )
-        pref = pref_res.scalars().first()
+        try:
+            async with db.begin_nested():
+                pref_res = await db.execute(
+                    select(UserPreference).where(
+                        UserPreference.user_id == current_user.id,
+                        UserPreference.key == CEO_ACCESS_PREF_KEY,
+                    )
+                )
+                pref = pref_res.scalars().first()
+        except Exception as exc:
+            logger.warning("Failed reading CEO delegation pref for %s: %s", current_user.id, exc)
+            pref = None
         cfg = _parse_ceo_access_pref(pref.value if pref else None)
         return CeoDashboardAccessConfig(
             is_ceo=False,

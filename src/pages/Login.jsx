@@ -13,10 +13,15 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
+  const [fieldsUnlocked, setFieldsUnlocked] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const unlockFields = () => {
+    if (!fieldsUnlocked) setFieldsUnlocked(true);
+  };
 
   const handlePinChange = (e) => {
     const val = e.target.value.replace(/\D/g, "").slice(0, 6);
@@ -143,6 +148,7 @@ export default function Login() {
           type="button"
           onClick={() => {
             setAuthMode("password");
+            setPin("");
             setError("");
           }}
           className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition ${
@@ -158,6 +164,7 @@ export default function Login() {
           type="button"
           onClick={() => {
             setAuthMode("pin");
+            setPassword("");
             setError("");
           }}
           className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition ${
@@ -178,18 +185,24 @@ export default function Login() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="email" className="text-[#1F1A17]">Staff Email</Label>
           <div className="relative">
             <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#786F6B]" aria-hidden="true" />
             <Input
               id="email"
+              name="crbcl_staff_email"
               type="email"
-              autoComplete="email"
+              autoComplete="off"
               placeholder="you@crbcl.org"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onFocus={unlockFields}
+              onPointerDown={unlockFields}
+              readOnly={!fieldsUnlocked}
+              data-lpignore="true"
+              data-1p-ignore="true"
               className="pl-10 h-12 bg-white border-[#E8E3DF] text-[#1F1A17] placeholder:text-[#9E9590] focus-visible:ring-[#8B2626]"
               required
             />
@@ -204,6 +217,7 @@ export default function Login() {
                 type="button"
                 onClick={() => {
                   setAuthMode("password");
+                  setPin("");
                   setError("");
                 }}
                 className="text-xs text-[#8B2626] hover:underline"
@@ -215,16 +229,23 @@ export default function Login() {
               <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#786F6B]" aria-hidden="true" />
               <Input
                 id="pin"
-                type={showPin ? "text" : "password"}
+                name="crbcl_staff_pin"
+                type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={6}
                 placeholder="••••••"
                 value={pin}
                 onChange={handlePinChange}
+                onFocus={unlockFields}
+                onPointerDown={unlockFields}
+                readOnly={!fieldsUnlocked}
+                style={!showPin ? { WebkitTextSecurity: "disc" } : undefined}
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
                 className="pl-10 pr-10 h-12 bg-white border-[#E8E3DF] text-[#1F1A17] placeholder:text-[#9E9590] focus-visible:ring-[#8B2626] tracking-widest font-mono text-center text-lg"
                 required
-                autoFocus
               />
               <button
                 type="button"
@@ -255,11 +276,17 @@ export default function Login() {
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#786F6B]" aria-hidden="true" />
               <Input
                 id="password"
+                name="crbcl_staff_secret"
                 type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
+                autoComplete="new-password"
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onFocus={unlockFields}
+                onPointerDown={unlockFields}
+                readOnly={!fieldsUnlocked}
+                data-lpignore="true"
+                data-1p-ignore="true"
                 className="pl-10 pr-10 h-12 bg-white border-[#E8E3DF] text-[#1F1A17] placeholder:text-[#9E9590] focus-visible:ring-[#8B2626]"
                 required
               />

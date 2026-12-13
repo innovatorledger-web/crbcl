@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
@@ -10,6 +11,8 @@ from typing import Any
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
+
+logger = logging.getLogger(__name__)
 
 from app.models.board_action import BoardAction, BoardActionHistory
 from app.models.case import Case
@@ -125,6 +128,40 @@ def _normalize_dept_to_canonical(dept: str | None) -> str | None:
     return None
 
 
+async def _safe_scalar(db: AsyncSession, label: str, stmt: Any, default: Any = 0) -> Any:
+    """Execute a scalar query inside a SAVEPOINT so missing schema/rows degrade gracefully."""
+    try:
+        async with db.begin_nested():
+            res = await db.execute(stmt)
+            val = res.scalar()
+            return default if val is None else val
+    except Exception as exc:
+        logger.warning("CEO dashboard scalar [%s] failed: %s", label, exc)
+        return default
+
+
+async def _safe_rows(db: AsyncSession, label: str, stmt: Any) -> list[Any]:
+    """Execute a row-tuple query inside a SAVEPOINT so missing schema/rows degrade gracefully."""
+    try:
+        async with db.begin_nested():
+            res = await db.execute(stmt)
+            return list(res.all())
+    except Exception as exc:
+        logger.warning("CEO dashboard rows [%s] failed: %s", label, exc)
+        return []
+
+
+async def _safe_scalars(db: AsyncSession, label: str, stmt: Any) -> list[Any]:
+    """Execute an ORM scalars query inside a SAVEPOINT so missing schema/rows degrade gracefully."""
+    try:
+        async with db.begin_nested():
+            res = await db.execute(stmt)
+            return list(res.scalars().all())
+    except Exception as exc:
+        logger.warning("CEO dashboard scalars [%s] failed: %s", label, exc)
+        return []
+
+
 class CeoDashboardService:
     """Provides high-level authoritative aggregations and governance operations for CEO."""
 
@@ -140,10 +177,22 @@ class CeoDashboardService:
         period_start = today.replace(day=1)
 
         # ── 1. Workforce Aggregations ──────────────────────────────────────────
-        employees_res = await db.execute(
-            select(Employee).where(Employee.deleted_at.is_(None))
+        all_employees = await _safe_rows(
+            db,
+            "employees",
+            select(
+                Employee.id,
+                Employee.user_id,
+                Employee.first_name,
+                Employee.last_name,
+                Employee.email,
+                Employee.position,
+                Employee.department,
+                Employee.employment_status,
+                Employee.hire_date,
+                Employee.end_date,
+            ).where(Employee.deleted_at.is_(None)),
         )
-        all_employees = employees_res.scalars().all()
 
         total_active_staff = 0
         employees_on_leave = 0
@@ -175,12 +224,12 @@ class CeoDashboardService:
                 if canonical:
                     canonical_staff_by_dept[canonical] = canonical_staff_by_dept.get(canonical, 0) + 1
 
-                full_name = f"{e.first_name or ''} {e.last_name or ''}".strip() or e.email
+                full_name = f"{e.first_name or ''} {e.last_name or ''}".strip() or (e.email or "Staff Member")
                 staff_roster.append(
                     StaffMemberSummary(
                         id=str(e.id),
                         full_name=full_name,
-                        email=e.email,
+                        email=e.email or "",
                         position=e.position,
                         department=dept_label,
                         status="ACTIVE",
@@ -196,10 +245,23 @@ class CeoDashboardService:
                 total_departures += 1
 
         # Include verified active platform staff Users not already represented by an Employee row
-        users_res = await db.execute(
-            select(User).where(User.deleted_at.is_(None))
+        all_users = await _safe_rows(
+            db,
+            "users",
+            select(
+                User.id,
+                User.email,
+                User.email_normalized,
+                User.full_name,
+                User.display_name,
+                User.position,
+                User.department,
+                User.is_active,
+                User.is_verified,
+                User.created_at,
+            ).where(User.deleted_at.is_(None)),
         )
-        for u in users_res.scalars().all():
+        for u in all_users:
             email_norm = (u.email_normalized or u.email or "").lower().strip()
             if u.id in linked_user_ids or (email_norm and email_norm in linked_emails):
                 continue
@@ -217,12 +279,12 @@ class CeoDashboardService:
             if created_date and created_date >= period_start:
                 recent_hires += 1
 
-            full_name = (u.full_name or u.display_name or u.email or "").strip()
+            full_name = (u.full_name or u.display_name or u.email or "Staff Member").strip()
             staff_roster.append(
                 StaffMemberSummary(
                     id=str(u.id),
                     full_name=full_name,
-                    email=u.email,
+                    email=u.email or "",
                     position=u.position,
                     department=dept_label,
                     status="ACTIVE",
@@ -235,12 +297,14 @@ class CeoDashboardService:
         staff_roster.sort(key=lambda m: (m.department.lower(), m.full_name.lower()))
 
         # Certification warnings (expiring within 30 days or expired)
-        cert_warnings_res = await db.execute(
+        cert_warnings = await _safe_scalar(
+            db,
+            "cert_warnings",
             select(func.count(EmployeeCertification.id)).where(
                 EmployeeCertification.expiry_date <= today + timedelta(days=30)
-            )
+            ),
+            0,
         )
-        cert_warnings = cert_warnings_res.scalar() or 0
 
         workforce_metrics = WorkforceMetricsResponse(
             total_active_staff=MeasurableMetric(value=total_active_staff, is_available=True),
@@ -273,37 +337,44 @@ class CeoDashboardService:
         )
 
         # ── 2. Service Delivery & Caseload Aggregations ────────────────────────
-        active_cases_res = await db.execute(
+        active_cases = await _safe_scalar(
+            db,
+            "active_cases",
             select(func.count(Case.id)).where(
                 Case.status.in_(["OPEN", "ACTIVE", "Open", "Active"]),
-                Case.deleted_at.is_(None)
-            )
+                Case.deleted_at.is_(None),
+            ),
+            0,
         )
-        active_cases = active_cases_res.scalar() or 0
 
-        families_served_res = await db.execute(
+        # Defensible: only count families with at least one open/active case.
+        families_served = await _safe_scalar(
+            db,
+            "families_served",
             select(func.count(func.distinct(Case.family_id))).where(
                 Case.status.in_(["OPEN", "ACTIVE", "Open", "Active"]),
                 Case.family_id.isnot(None),
-                Case.deleted_at.is_(None)
-            )
+                Case.deleted_at.is_(None),
+            ),
+            0,
         )
-        # Defensible: only count families with at least one open/active case.
-        # Do NOT fall back to total Family table count — that equates "in database" with "served".
-        families_served = families_served_res.scalar() or 0
 
         # Children in care — distinct child count (not episodes, to avoid double-counting split placements)
-        children_in_care_res = await db.execute(
+        children_in_care = await _safe_scalar(
+            db,
+            "children_in_care",
             select(func.count(func.distinct(PlacementEpisode.child_id))).where(
                 PlacementEpisode.status == "ACTIVE",
                 PlacementEpisode.end_date.is_(None),
-                PlacementEpisode.deleted_at.is_(None)
-            )
+                PlacementEpisode.deleted_at.is_(None),
+            ),
+            0,
         )
-        children_in_care = children_in_care_res.scalar() or 0
 
         # Protection cases specifically
-        prot_cases_res = await db.execute(
+        prot_cases = await _safe_scalar(
+            db,
+            "prot_cases",
             select(func.count(Case.id)).where(
                 Case.status.in_(["OPEN", "ACTIVE", "Open", "Active"]),
                 Case.deleted_at.is_(None),
@@ -312,75 +383,93 @@ class CeoDashboardService:
                     Case.case_type.ilike("%cfs%"),
                     Case.case_type.is_(None),
                 ),
-            )
+            ),
+            0,
         )
-        prot_cases = prot_cases_res.scalar() or 0
 
         # Post-Majority cases
-        pm_cases_res = await db.execute(
+        post_majority_cases = await _safe_scalar(
+            db,
+            "post_majority_cases",
             select(func.count(Case.id)).where(
                 Case.status.in_(["OPEN", "ACTIVE", "Open", "Active"]),
                 Case.deleted_at.is_(None),
                 Case.case_type.ilike("%post%majority%"),
-            )
+            ),
+            0,
         )
-        post_majority_cases = pm_cases_res.scalar() or 0
 
         # Prevention cases
-        prev_cases_res = await db.execute(
+        prevention_cases = await _safe_scalar(
+            db,
+            "prevention_cases",
             select(func.count(Case.id)).where(
                 Case.status.in_(["OPEN", "ACTIVE", "Open", "Active"]),
                 Case.deleted_at.is_(None),
                 Case.case_type.ilike("%prevention%"),
-            )
+            ),
+            0,
         )
-        prevention_cases = prev_cases_res.scalar() or 0
 
         # Resource homes & beds
-        active_homes_res = await db.execute(
+        active_resource_homes = await _safe_scalar(
+            db,
+            "active_resource_homes",
             select(func.count(PlacementHome.id)).where(
                 PlacementHome.status == "ACTIVE",
                 PlacementHome.is_archived == False,  # noqa: E712
-                PlacementHome.deleted_at.is_(None)
-            )
+                PlacementHome.deleted_at.is_(None),
+            ),
+            0,
         )
-        active_resource_homes = active_homes_res.scalar() or 0
 
-        capacity_res = await db.execute(
-            select(func.coalesce(func.sum(PlacementHome.total_capacity), 0)).where(
-                PlacementHome.status == "ACTIVE",
-                PlacementHome.is_archived == False,  # noqa: E712
-                PlacementHome.deleted_at.is_(None)
+        total_capacity = int(
+            await _safe_scalar(
+                db,
+                "total_capacity",
+                select(func.coalesce(func.sum(PlacementHome.total_capacity), 0)).where(
+                    PlacementHome.status == "ACTIVE",
+                    PlacementHome.is_archived == False,  # noqa: E712
+                    PlacementHome.deleted_at.is_(None),
+                ),
+                0,
             )
         )
-        total_capacity = int(capacity_res.scalar() or 0)
         available_beds = max(0, total_capacity - children_in_care)
 
         # Resource recruitment pipeline
-        recruitment_pipeline_res = await db.execute(
+        recruitment_pipeline = await _safe_scalar(
+            db,
+            "recruitment_pipeline",
             select(func.count(ResourceRecruitment.id)).where(
                 ResourceRecruitment.current_state.notin_(["APPROVED", "DECLINED", "WITHDRAWN"]),
-                ResourceRecruitment.deleted_at.is_(None)
-            )
+                ResourceRecruitment.deleted_at.is_(None),
+            ),
+            0,
         )
-        recruitment_pipeline = recruitment_pipeline_res.scalar() or 0
 
         # Programs
-        active_programs_res = await db.execute(
+        active_programs = await _safe_scalar(
+            db,
+            "active_programs",
             select(func.count(Program.id)).where(
                 Program.status == "ACTIVE",
-                Program.deleted_at.is_(None)
-            )
+                Program.deleted_at.is_(None),
+            ),
+            0,
         )
-        active_programs = active_programs_res.scalar() or 0
 
-        enrolled_res = await db.execute(
-            select(func.coalesce(func.sum(Program.enrolled_count), 0)).where(
-                Program.status == "ACTIVE",
-                Program.deleted_at.is_(None)
+        total_enrolled = int(
+            await _safe_scalar(
+                db,
+                "total_enrolled",
+                select(func.coalesce(func.sum(Program.enrolled_count), 0)).where(
+                    Program.status == "ACTIVE",
+                    Program.deleted_at.is_(None),
+                ),
+                0,
             )
         )
-        total_enrolled = int(enrolled_res.scalar() or 0)
 
         service_delivery = ServiceDeliveryResponse(
             protection_active_cases=MeasurableMetric(value=prot_cases, is_available=True),
@@ -395,59 +484,72 @@ class CeoDashboardService:
         )
 
         # ── 3. Finance & Funding Aggregations (Strictly Decimal) ───────────────
-        allocated_res = await db.execute(
+        allocated_val = await _safe_scalar(
+            db,
+            "total_allocated",
             select(func.coalesce(func.sum(BudgetLine.allocated_amount), Decimal("0.00"))).where(
                 BudgetLine.deleted_at.is_(None)
-            )
+            ),
+            Decimal("0.00"),
         )
-        total_allocated = Decimal(str(allocated_res.scalar() or "0.00"))
+        total_allocated = Decimal(str(allocated_val or "0.00"))
 
-        spent_res = await db.execute(
+        spent_val = await _safe_scalar(
+            db,
+            "total_spent",
             select(func.coalesce(func.sum(ServiceRequest.total_amount), Decimal("0.00"))).where(
                 ServiceRequest.status.in_(["APPROVED", "PAID", "COMPLETE"]),
-                ServiceRequest.deleted_at.is_(None)
-            )
+                ServiceRequest.deleted_at.is_(None),
+            ),
+            Decimal("0.00"),
         )
-        total_spent = Decimal(str(spent_res.scalar() or "0.00"))
+        total_spent = Decimal(str(spent_val or "0.00"))
         total_remaining = max(Decimal("0.00"), total_allocated - total_spent)
 
-        active_grants_res = await db.execute(
+        active_grants_count = await _safe_scalar(
+            db,
+            "active_grants_count",
             select(func.count(FundingGrant.id)).where(
                 FundingGrant.status == "ACTIVE",
-                FundingGrant.deleted_at.is_(None)
-            )
+                FundingGrant.deleted_at.is_(None),
+            ),
+            0,
         )
-        active_grants_count = active_grants_res.scalar() or 0
 
-        pending_sr_res = await db.execute(
+        pending_sr_rows = await _safe_rows(
+            db,
+            "pending_sr",
             select(
                 func.count(ServiceRequest.id),
                 func.coalesce(func.sum(ServiceRequest.total_amount), Decimal("0.00")),
             ).where(
                 ServiceRequest.status.in_(["SUBMITTED", "PENDING_APPROVAL", "UNDER_REVIEW"]),
-                ServiceRequest.deleted_at.is_(None)
-            )
+                ServiceRequest.deleted_at.is_(None),
+            ),
         )
-        pending_sr_row = pending_sr_res.one()
-        pending_approvals_count = pending_sr_row[0] or 0
-        pending_approvals_total = Decimal(str(pending_sr_row[1] or "0.00"))
+        pending_approvals_count = (pending_sr_rows[0][0] or 0) if pending_sr_rows else 0
+        pending_approvals_total = (
+            Decimal(str(pending_sr_rows[0][1] or "0.00")) if pending_sr_rows else Decimal("0.00")
+        )
 
         # Budget lines spending by program
-        budget_lines_res = await db.execute(
-            select(BudgetLine)
+        budget_line_rows = await _safe_rows(
+            db,
+            "budget_lines",
+            select(BudgetLine.code, BudgetLine.name, BudgetLine.allocated_amount)
             .where(BudgetLine.deleted_at.is_(None))
             .order_by(BudgetLine.allocated_amount.desc())
-            .limit(10)
+            .limit(10),
         )
         spending_by_program = [
             BudgetLineSummary(
                 code=bl.code,
                 name=bl.name,
-                allocated_amount=bl.allocated_amount,
+                allocated_amount=Decimal(str(bl.allocated_amount or "0.00")),
                 spent_amount=Decimal("0.00"),
-                remaining_amount=bl.allocated_amount,
+                remaining_amount=Decimal(str(bl.allocated_amount or "0.00")),
             )
-            for bl in budget_lines_res.scalars().all()
+            for bl in budget_line_rows
         ]
 
         finance_metrics = FinanceFundingResponse(
@@ -461,16 +563,17 @@ class CeoDashboardService:
         )
 
         # ── 4. Strategic Initiatives & History ────────────────────────────────
-        initiatives_res = await db.execute(
+        all_initiatives = await _safe_scalars(
+            db,
+            "executive_initiatives",
             select(ExecutiveInitiative)
             .where(ExecutiveInitiative.deleted_at.is_(None))
             .options(
                 selectinload(ExecutiveInitiative.responsible_owner),
                 selectinload(ExecutiveInitiative.history).selectinload(ExecutiveInitiativeHistory.changed_by),
             )
-            .order_by(ExecutiveInitiative.priority.desc(), ExecutiveInitiative.target_date.asc())
+            .order_by(ExecutiveInitiative.priority.desc(), ExecutiveInitiative.target_date.asc()),
         )
-        all_initiatives = initiatives_res.scalars().all()
 
         delayed_initiatives_count = 0
         initiatives_list: list[ExecutiveInitiativeResponse] = []
@@ -529,7 +632,9 @@ class CeoDashboardService:
             )
 
         # ── 5. Board Actions & Governance ─────────────────────────────────────
-        board_actions_res = await db.execute(
+        all_board_actions = await _safe_scalars(
+            db,
+            "board_actions",
             select(BoardAction)
             .where(BoardAction.deleted_at.is_(None))
             .options(
@@ -538,9 +643,8 @@ class CeoDashboardService:
                 selectinload(BoardAction.linked_initiative),
                 selectinload(BoardAction.history).selectinload(BoardActionHistory.changed_by),
             )
-            .order_by(BoardAction.required_by_date.asc().nullslast(), BoardAction.created_at.desc())
+            .order_by(BoardAction.required_by_date.asc().nullslast(), BoardAction.created_at.desc()),
         )
-        all_board_actions = board_actions_res.scalars().all()
 
         board_actions_awaiting = 0
         board_actions_list: list[BoardActionResponse] = []
@@ -603,7 +707,9 @@ class CeoDashboardService:
             )
 
         # ── 6. Department Executive Updates ───────────────────────────────────
-        dept_updates_res = await db.execute(
+        all_dept_updates = await _safe_scalars(
+            db,
+            "department_updates",
             select(DepartmentExecutiveUpdate)
             .where(DepartmentExecutiveUpdate.deleted_at.is_(None))
             .options(
@@ -614,9 +720,8 @@ class CeoDashboardService:
             .order_by(
                 DepartmentExecutiveUpdate.reporting_period.desc(),
                 DepartmentExecutiveUpdate.created_at.desc(),
-            )
+            ),
         )
-        all_dept_updates = dept_updates_res.scalars().all()
         dept_updates_list = [
             DepartmentExecutiveUpdateResponse(
                 id=u.id,
@@ -669,14 +774,23 @@ class CeoDashboardService:
                 )
 
         # (b) Major Incidents (SEV-1 / Critical)
-        incidents_res = await db.execute(
-            select(Incident).where(
+        incident_rows = await _safe_rows(
+            db,
+            "critical_incidents",
+            select(
+                Incident.id,
+                Incident.title,
+                Incident.incident_type,
+                Incident.severity,
+                Incident.status,
+                Incident.created_at,
+            ).where(
                 Incident.deleted_at.is_(None),
                 Incident.severity.in_(["CRITICAL", "HIGH", "SEV-1", "SEV-2"]),
                 Incident.status.in_(["OPEN", "UNDER_INVESTIGATION", "Open"]),
-            )
+            ),
         )
-        for inc in incidents_res.scalars().all():
+        for inc in incident_rows:
             compliance_items.append(
                 ComplianceRiskItem(
                     category="INCIDENT",
@@ -689,13 +803,20 @@ class CeoDashboardService:
             )
 
         # (c) Expiring Resource Home Licenses
-        exp_licenses_res = await db.execute(
-            select(PlacementHomeLicense).where(
+        license_rows = await _safe_rows(
+            db,
+            "expiring_licenses",
+            select(
+                PlacementHomeLicense.id,
+                PlacementHomeLicense.license_number,
+                PlacementHomeLicense.expiry_date,
+                PlacementHomeLicense.status,
+            ).where(
                 PlacementHomeLicense.expiry_date <= today + timedelta(days=30),
                 PlacementHomeLicense.status.in_(["ACTIVE", "PENDING_RENEWAL", "Active"]),
-            )
+            ),
         )
-        for lic in exp_licenses_res.scalars().all():
+        for lic in license_rows:
             compliance_items.append(
                 ComplianceRiskItem(
                     category="RESOURCE",
@@ -719,26 +840,36 @@ class CeoDashboardService:
                         title=f"Board Decision Required: {ba.title}",
                         department=ba.originating_department,
                         due_or_event_date=ba.required_by_date,
-                        details=f"Reference {ba.reference_number}. Requested action: {ba.requested_action[:100]}...",
+                        details=f"Reference {ba.reference_number}. Requested action: {(ba.requested_action or '')[:100]}...",
                         reference_id=ba.reference_number,
                     )
                 )
 
         # (e) QA Audits exceptions
-        qa_audits_res = await db.execute(
-            select(QAAudit).where(
+        qa_rows = await _safe_rows(
+            db,
+            "qa_audits",
+            select(
+                QAAudit.id,
+                QAAudit.case_id,
+                QAAudit.review_date,
+                QAAudit.status,
+                QAAudit.overall_score,
+            )
+            .where(
                 QAAudit.deleted_at.is_(None),
                 or_(
                     QAAudit.overall_score < Decimal("70.00"),
                     QAAudit.status == "IN_PROGRESS",
                 ),
-            ).limit(5)
+            )
+            .limit(5),
         )
-        for qa in qa_audits_res.scalars().all():
+        for qa in qa_rows:
             compliance_items.append(
                 ComplianceRiskItem(
                     category="AUDIT",
-                    severity="HIGH" if (qa.overall_score and qa.overall_score < Decimal("50.00")) else "MEDIUM",
+                    severity="HIGH" if (qa.overall_score is not None and qa.overall_score < Decimal("50.00")) else "MEDIUM",
                     title=f"QA Audit Exception: Case {qa.case_id}",
                     department="Quality Assurance",
                     due_or_event_date=qa.review_date,
@@ -799,12 +930,14 @@ class CeoDashboardService:
 
         # ── 9. Department Health Summaries ────────────────────────────────────
         # Work orders count for Operations
-        wo_count_res = await db.execute(
+        open_work_orders = await _safe_scalar(
+            db,
+            "open_work_orders",
             select(func.count(FacilityWorkOrder.id)).where(
                 FacilityWorkOrder.status.in_(["OPEN", "IN_PROGRESS", "Open"]),
-            )
+            ),
+            0,
         )
-        open_work_orders = wo_count_res.scalar() or 0
 
         dept_health_list: list[DepartmentHealthSummary] = []
         for dept in CANONICAL_DEPARTMENTS:

@@ -10,13 +10,18 @@ import AuthLayout from "@/components/auth/AuthLayout";
 export default function AdminLogin() {
 
   const [authMode, setAuthMode] = useState("pin"); // "pin" | "password"
-  const [email, setEmail] = useState("admin@crbcl.ca");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [pin, setPin] = useState("");
+  const [fieldsUnlocked, setFieldsUnlocked] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showPin, setShowPin] = useState(false);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  const unlockFields = () => {
+    if (!fieldsUnlocked) setFieldsUnlocked(true);
+  };
 
   const handlePinChange = (e) => {
     const val = e.target.value.replace(/\D/g, "").slice(0, 6);
@@ -92,6 +97,7 @@ export default function AdminLogin() {
           type="button"
           onClick={() => {
             setAuthMode("pin");
+            setPassword("");
             setError("");
           }}
           className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition ${
@@ -107,6 +113,7 @@ export default function AdminLogin() {
           type="button"
           onClick={() => {
             setAuthMode("password");
+            setPin("");
             setError("");
           }}
           className={`flex items-center justify-center gap-1.5 py-2 text-xs font-semibold rounded-lg transition ${
@@ -120,7 +127,7 @@ export default function AdminLogin() {
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-4 text-left">
+      <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4 text-left">
         {error && (
           <div className="p-3 text-sm text-destructive bg-destructive/10 border border-destructive/20 rounded-md flex items-start gap-2">
             <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" />
@@ -134,14 +141,20 @@ export default function AdminLogin() {
             <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#786F6B]" />
             <Input
               id="admin-email"
+              name="crbcl_admin_email"
               type="email"
               required
               placeholder="admin@crbcl.ca"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
+              onFocus={unlockFields}
+              onPointerDown={unlockFields}
+              readOnly={!fieldsUnlocked}
               className="pl-9 h-11 bg-white border-[#E8E3DF] text-[#1F1A17] placeholder:text-[#9E9590]"
               disabled={loading}
-              autoComplete="username"
+              autoComplete="off"
+              data-lpignore="true"
+              data-1p-ignore="true"
             />
           </div>
         </div>
@@ -154,6 +167,7 @@ export default function AdminLogin() {
                 type="button"
                 onClick={() => {
                   setAuthMode("password");
+                  setPin("");
                   setError("");
                 }}
                 className="text-xs text-purple-700 hover:underline"
@@ -165,7 +179,8 @@ export default function AdminLogin() {
               <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#786F6B]" />
               <Input
                 id="admin-pin"
-                type={showPin ? "text" : "password"}
+                name="crbcl_admin_pin"
+                type="text"
                 inputMode="numeric"
                 pattern="[0-9]*"
                 maxLength={6}
@@ -173,9 +188,15 @@ export default function AdminLogin() {
                 placeholder="••••••"
                 value={pin}
                 onChange={handlePinChange}
+                onFocus={unlockFields}
+                onPointerDown={unlockFields}
+                readOnly={!fieldsUnlocked}
+                style={!showPin ? { WebkitTextSecurity: "disc" } : undefined}
                 className="pl-9 pr-10 h-11 bg-white border-[#E8E3DF] text-[#1F1A17] placeholder:text-[#9E9590] tracking-widest font-mono text-center text-lg"
                 disabled={loading}
-                autoFocus
+                autoComplete="off"
+                data-lpignore="true"
+                data-1p-ignore="true"
               />
               <button
                 type="button"
@@ -198,14 +219,20 @@ export default function AdminLogin() {
               <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#786F6B]" />
               <Input
                 id="admin-password"
+                name="crbcl_admin_secret"
                 type={showPassword ? "text" : "password"}
                 required
                 placeholder="••••••••"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onFocus={unlockFields}
+                onPointerDown={unlockFields}
+                readOnly={!fieldsUnlocked}
                 className="pl-9 pr-10 h-11 bg-white border-[#E8E3DF] text-[#1F1A17] placeholder:text-[#9E9590]"
                 disabled={loading}
-                autoComplete="current-password"
+                autoComplete="new-password"
+                data-lpignore="true"
+                data-1p-ignore="true"
               />
               <button
                 type="button"

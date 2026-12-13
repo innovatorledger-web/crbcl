@@ -15,8 +15,6 @@ import {
   KeyRound, 
   Activity,
   UserCheck,
-  Inbox,
-  FileText,
   Crown,
   User,
   Bell
@@ -38,8 +36,6 @@ import {
 const ADMIN_NAV_ITEMS = [
   { label: "Admin & IT Portal", icon: Shield, path: "/admin" },
   { label: "CEO Dashboard", icon: Crown, path: "/admin/ceo" },
-  { label: "Intake Form", icon: Inbox, path: "/admin/intake/new" },
-  { label: "Intake & Referrals", icon: FileText, path: "/admin/intake" },
   { label: "Enterprise Integrations", icon: Cpu, path: "/admin/integrations" },
   { label: "Cultural Terminology", icon: BookOpen, path: "/admin/terminology" },
 ];
@@ -90,11 +86,7 @@ export default function AdminLayout() {
         </div>
 
         {ADMIN_NAV_ITEMS.map((item) => {
-          const isActive =
-            item.path === "/admin/intake"
-              ? location.pathname === "/admin/intake" ||
-                (location.pathname.startsWith("/admin/intake/") && !location.pathname.startsWith("/admin/intake/new"))
-              : location.pathname === item.path;
+          const isActive = location.pathname === item.path;
           return (
             <Link
               key={item.path}
