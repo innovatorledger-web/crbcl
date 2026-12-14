@@ -11,7 +11,9 @@ import {
 
 import { api } from "@/api";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/context/ThemeContext";
 import crbclEmblem from "@/assets/crbcl-emblem.png";
+import crbclLogo from "@/assets/crbcl-logo.png";
 import crbclLogoDark from "@/assets/crbcl-logo-dark.png";
 
 
@@ -196,6 +198,7 @@ export const getNavItems = (userRoles = [], userEmail = "", userPermissions = []
 export default function Sidebar() {
   const location = useLocation();
   const { user: authUser } = useAuth();
+  const { isDark, activeAccent } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userRoles, setUserRoles] = useState(() => {
@@ -255,17 +258,25 @@ export default function Sidebar() {
           title="Chief Red Bear Children's Lodge"
         >
           {collapsed ? (
-            <img
-              src={crbclEmblem}
-              alt="Chief Red Bear Children's Lodge"
-              className="w-10 h-10 object-contain mx-auto transition-transform group-hover:scale-110"
-            />
+            <div className={!isDark && activeAccent?.logoNeedsLightPill ? "bg-white/85 p-1 rounded-lg shadow-sm ring-1 ring-black/5" : ""}>
+              <img
+                src={crbclEmblem}
+                alt="Chief Red Bear Children's Lodge"
+                className={`w-10 h-10 object-contain mx-auto transition-transform group-hover:scale-110 ${
+                  isDark ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]" : ""
+                }`}
+              />
+            </div>
           ) : (
-            <img
-              src={crbclLogoDark}
-              alt="Chief Red Bear Children's Lodge"
-              className="h-16 w-auto max-w-[200px] object-contain mx-auto py-0.5"
-            />
+            <div className={!isDark && activeAccent?.logoNeedsLightPill ? "bg-white/85 rounded-xl px-3 py-1.5 shadow-sm ring-1 ring-black/5" : ""}>
+              <img
+                src={isDark ? crbclLogoDark : crbclLogo}
+                alt="Chief Red Bear Children's Lodge"
+                className={`h-16 w-auto max-w-[200px] object-contain mx-auto py-0.5 ${
+                  isDark ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]" : ""
+                }`}
+              />
+            </div>
           )}
         </Link>
       </div>

@@ -20,7 +20,9 @@ import {
   Bell
 } from "lucide-react";
 import { api } from "@/api";
+import { useTheme } from "@/context/ThemeContext";
 import crbclEmblem from "@/assets/crbcl-emblem.png";
+import crbclLogo from "@/assets/crbcl-logo.png";
 import crbclLogoDark from "@/assets/crbcl-logo-dark.png";
 import NotificationBell from "@/components/notifications/NotificationBell";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -42,6 +44,7 @@ const ADMIN_NAV_ITEMS = [
 
 export default function AdminLayout() {
   const location = useLocation();
+  const { isDark, activeAccent } = useTheme();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -50,28 +53,36 @@ export default function AdminLayout() {
   };
 
   const navContent = (
-    <div className="flex flex-col h-full bg-[#1A1311] text-[#E8E3DF]">
+    <div className="flex flex-col h-full bg-sidebar text-sidebar-foreground">
       {/* Brand Header */}
-      <div className="p-3 border-b border-white/10 flex flex-col items-center justify-center min-h-[72px]">
+      <div className="p-3 border-b border-sidebar-border flex flex-col items-center justify-center min-h-[72px]">
         <Link
           to="/admin"
           className="group focus:outline-none flex flex-col items-center justify-center w-full"
           title="CRBCL IT Administration"
         >
           {collapsed ? (
-            <img
-              src={crbclEmblem}
-              alt="Chief Red Bear Children's Lodge"
-              className="w-10 h-10 object-contain mx-auto transition-transform group-hover:scale-110"
-            />
+            <div className={!isDark && activeAccent?.logoNeedsLightPill ? "bg-white/85 p-1 rounded-lg shadow-sm ring-1 ring-black/5" : ""}>
+              <img
+                src={crbclEmblem}
+                alt="Chief Red Bear Children's Lodge"
+                className={`w-10 h-10 object-contain mx-auto transition-transform group-hover:scale-110 ${
+                  isDark ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]" : ""
+                }`}
+              />
+            </div>
           ) : (
             <div className="flex flex-col items-center text-center">
-              <img
-                src={crbclLogoDark}
-                alt="Chief Red Bear Children's Lodge"
-                className="h-12 w-auto max-w-[180px] object-contain mx-auto"
-              />
-              <span className="mt-1 px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-purple-900/60 text-purple-300 border border-purple-700/40">
+              <div className={!isDark && activeAccent?.logoNeedsLightPill ? "bg-white/85 rounded-xl px-3 py-1.5 shadow-sm ring-1 ring-black/5" : ""}>
+                <img
+                  src={isDark ? crbclLogoDark : crbclLogo}
+                  alt="Chief Red Bear Children's Lodge"
+                  className={`h-12 w-auto max-w-[180px] object-contain mx-auto ${
+                    isDark ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.55)]" : ""
+                  }`}
+                />
+              </div>
+              <span className="mt-1 px-2 py-0.5 text-[10px] uppercase font-bold tracking-wider rounded bg-primary/15 text-primary border border-primary/25">
                 IT Admin Portal
               </span>
             </div>
@@ -81,7 +92,7 @@ export default function AdminLayout() {
 
       {/* Admin Nav Items */}
       <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-        <div className={`text-[10px] uppercase tracking-wider font-semibold text-white/40 px-3 py-1 mb-1 ${collapsed ? 'hidden' : 'block'}`}>
+        <div className={`text-[10px] uppercase tracking-wider font-semibold text-sidebar-foreground/60 px-3 py-1 mb-1 ${collapsed ? 'hidden' : 'block'}`}>
           Admin Governance
         </div>
 
@@ -94,19 +105,19 @@ export default function AdminLayout() {
               onClick={() => setMobileOpen(false)}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 group ${
                 isActive
-                  ? "bg-purple-800 text-white shadow-md font-semibold"
-                  : "text-white/80 hover:bg-white/10 hover:text-white"
+                  ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-md font-semibold"
+                  : "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
               }`}
             >
-              <item.icon className={`w-[18px] h-[18px] flex-shrink-0 ${isActive ? "text-purple-200" : "text-white/60 group-hover:text-white"}`} />
+              <item.icon className={`w-[18px] h-[18px] flex-shrink-0 ${isActive ? "" : "opacity-70 group-hover:opacity-100"}`} />
               {!collapsed && <span className="truncate">{item.label}</span>}
             </Link>
           );
         })}
 
-        <div className="my-4 border-t border-white/10" />
+        <div className="my-4 border-t border-sidebar-border" />
 
-        <div className={`text-[10px] uppercase tracking-wider font-semibold text-white/40 px-3 py-1 mb-1 ${collapsed ? 'hidden' : 'block'}`}>
+        <div className={`text-[10px] uppercase tracking-wider font-semibold text-sidebar-foreground/60 px-3 py-1 mb-1 ${collapsed ? 'hidden' : 'block'}`}>
           Cross-Platform Switch
         </div>
 
@@ -116,19 +127,19 @@ export default function AdminLayout() {
             setMobileOpen(false);
             api.auth.handoffAdminToStaffPlatform();
           }}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-amber-300 hover:bg-amber-500/10 transition-colors w-full text-left cursor-pointer"
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 transition-colors w-full text-left cursor-pointer"
           title="Switch to Staff Platform"
         >
-          <ArrowLeftRight className="w-[18px] h-[18px] flex-shrink-0 text-amber-400" />
+          <ArrowLeftRight className="w-[18px] h-[18px] flex-shrink-0 text-amber-600 dark:text-amber-400" />
           {!collapsed && <span>Staff Platform</span>}
         </button>
       </nav>
 
       {/* Admin Sign Out Footer */}
-      <div className="p-3 border-t border-white/10">
+      <div className="p-3 border-t border-sidebar-border">
         <button
           onClick={handleAdminLogout}
-          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-red-300 hover:bg-red-500/15 hover:text-red-200 w-full transition-colors cursor-pointer"
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-destructive hover:bg-destructive/10 w-full transition-colors cursor-pointer"
         >
           <LogOut className="w-[18px] h-[18px] flex-shrink-0" />
           {!collapsed && <span>Sign Out of Admin</span>}
@@ -141,7 +152,7 @@ export default function AdminLayout() {
     <div className="flex min-h-screen bg-background">
       {/* Mobile toggle */}
       <button 
-        className="lg:hidden fixed top-4 left-4 z-50 p-2 bg-purple-800 text-white rounded-lg shadow-lg"
+        className="lg:hidden fixed top-4 left-4 z-50 p-2 bg-primary text-primary-foreground rounded-lg shadow-lg"
         onClick={() => setMobileOpen(!mobileOpen)}
       >
         {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -156,16 +167,16 @@ export default function AdminLayout() {
       )}
 
       {/* Mobile sidebar */}
-      <aside className={`lg:hidden fixed top-0 left-0 h-full w-64 bg-[#1A1311] z-50 transform transition-transform duration-300 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
+      <aside className={`lg:hidden fixed top-0 left-0 h-full w-64 bg-sidebar z-50 transform transition-transform duration-300 ${mobileOpen ? "translate-x-0" : "-translate-x-full"}`}>
         {navContent}
       </aside>
 
       {/* Desktop sidebar */}
-      <aside className={`hidden lg:flex flex-col bg-[#1A1311] border-r border-white/10 transition-all duration-300 ${collapsed ? "w-[68px]" : "w-64"} relative h-screen sticky top-0`}>
+      <aside className={`hidden lg:flex flex-col bg-sidebar border-r border-sidebar-border transition-all duration-300 ${collapsed ? "w-[68px]" : "w-64"} relative h-screen sticky top-0`}>
         {navContent}
         <button
           onClick={() => setCollapsed(!collapsed)}
-          className="absolute -right-3 top-20 w-6 h-6 bg-purple-700 text-white rounded-full flex items-center justify-center shadow-md hover:scale-110 transition-transform cursor-pointer"
+          className="absolute -right-3 top-20 w-6 h-6 bg-primary text-primary-foreground rounded-full flex items-center justify-center shadow-md hover:scale-110 transition-transform cursor-pointer"
         >
           {collapsed ? <ChevronRight className="w-3 h-3" /> : <ChevronLeft className="w-3 h-3" />}
         </button>
@@ -200,14 +211,14 @@ export default function AdminLayout() {
                   type="button"
                   className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-muted transition-colors cursor-pointer"
                 >
-                  <Avatar className="h-8 w-8 ring-2 ring-purple-600/30">
-                    <AvatarFallback className="bg-purple-800 text-white font-bold text-xs">
+                  <Avatar className="h-8 w-8 ring-2 ring-primary/30">
+                    <AvatarFallback className="bg-primary text-primary-foreground font-bold text-xs">
                       IT
                     </AvatarFallback>
                   </Avatar>
                   <div className="hidden sm:flex flex-col items-start text-left leading-none">
                     <span className="text-xs font-bold text-foreground">IT Administrator</span>
-                    <span className="text-[10px] text-purple-600 dark:text-purple-400 font-semibold mt-0.5">admin@crbcl.ca</span>
+                    <span className="text-[10px] text-primary font-semibold mt-0.5">admin@crbcl.ca</span>
                   </div>
                 </button>
               </DropdownMenuTrigger>
