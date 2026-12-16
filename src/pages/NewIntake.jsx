@@ -1,7 +1,7 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useNavigate, useSearchParams, useLocation } from "react-router-dom";
 import {
-  Inbox, Plus, Trash2, ArrowLeft, AlertTriangle, Users, FileText, Lock, UserPlus, MapPin, Loader2
+  Inbox, Plus, Trash2, ArrowLeft, AlertTriangle, Users, FileText, Lock, UserPlus, MapPin, Loader2, Search, X
 } from "lucide-react";
 import { api } from "@/api";
 import { referralsApi } from "@/api/referrals";
@@ -80,6 +80,9 @@ export default function NewIntake() {
   const [people, setPeople] = useState([]);
   const [availablePersons, setAvailablePersons] = useState([]);
   const [selectedPersonId, setSelectedPersonId] = useState("");
+  const [personSearch, setPersonSearch] = useState("");
+  const [personDropdownOpen, setPersonDropdownOpen] = useState(false);
+  const personComboRef = useRef(null);
   const [personRole, setPersonRole] = useState("");
   const [relationshipToChild, setRelationshipToChild] = useState("");
   const [isPrimaryCaregiver, setIsPrimaryCaregiver] = useState(false);
@@ -137,6 +140,46 @@ export default function NewIntake() {
           .catch(() => {});
       });
   }, []);
+
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (personComboRef.current && !personComboRef.current.contains(event.target)) {
+        setPersonDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
+
+  useEffect(() => {
+    const q = personSearch.trim();
+    if (q.length < 2 || selectedPersonId) return;
+    const timer = setTimeout(() => {
+      referralsApi
+        .listPersons({ query: q, limit: 50 })
+        .then((res) => {
+          const items = (res?.items || res || []).filter((p) => Boolean(p?.id));
+          if (items.length === 0) return;
+          setAvailablePersons((prev) => {
+            const seen = new Set(prev.map((x) => x.id));
+            const additions = items.filter((x) => !seen.has(x.id));
+            return additions.length > 0 ? [...prev, ...additions] : prev;
+          });
+        })
+        .catch(() => {});
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [personSearch, selectedPersonId]);
+
+  const filteredPersons = useMemo(() => {
+    const q = personSearch.trim().toLowerCase();
+    if (!q) return availablePersons;
+    return availablePersons.filter((p) => {
+      const fullName = `${p.first_name || ""} ${p.last_name || ""}`.trim().toLowerCase();
+      const idNum = String(p.person_id_number || "").toLowerCase();
+      return fullName.includes(q) || idNum.includes(q);
+    });
+  }, [availablePersons, personSearch]);
 
   // Pre-fill comprehensive form when updating an Intake / Contact Us submission
   useEffect(() => {
@@ -261,6 +304,8 @@ export default function NewIntake() {
     ]);
 
     setSelectedPersonId("");
+    setPersonSearch("");
+    setPersonDropdownOpen(false);
     setPersonRole("");
     setRelationshipToChild("");
     setIsPrimaryCaregiver(false);
@@ -1139,25 +1184,71 @@ export default function NewIntake() {
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <Label className="text-xs">Select Individual</Label>
-                  <Select value={selectedPersonId} onValueChange={setSelectedPersonId}>
-                    <SelectTrigger className="h-9">
-                      <SelectValue placeholder="Choose Person..." />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {availablePersons.length === 0 ? (
-                        <SelectItem value="__none" disabled>
-                          No existing persons loaded — use Quick Register above
-                        </SelectItem>
-                      ) : (
-                        availablePersons.map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.first_name} {p.last_name}
-                            {p.person_id_number ? ` (#${p.person_id_number})` : ""}
-                          </SelectItem>
-                        ))
-                      )}
-                    </SelectContent>
-                  </Select>
+                  <div ref={personComboRef} className="relative">
+                    <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      className="h-9 pl-8 pr-8 bg-background"
+                      placeholder="Type client name or ID..."
+                      value={personSearch}
+                      onFocus={() => setPersonDropdownOpen(true)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") {
+                          setPersonDropdownOpen(false);
+                        }
+                      }}
+                      onChange={(e) => {
+                        setPersonSearch(e.target.value);
+                        setSelectedPersonId("");
+                        setPersonDropdownOpen(true);
+                      }}
+                    />
+                    {(personSearch || selectedPersonId) && (
+                      <button
+                        type="button"
+                        aria-label="Clear selected individual"
+                        onClick={() => {
+                          setSelectedPersonId("");
+                          setPersonSearch("");
+                          setPersonDropdownOpen(false);
+                        }}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    {personDropdownOpen && (
+                      <div className="absolute z-50 mt-1 w-full max-h-60 overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-md">
+                        {filteredPersons.length === 0 ? (
+                          <div className="px-3 py-2 text-xs text-muted-foreground">
+                            No matching clients found.
+                          </div>
+                        ) : (
+                          filteredPersons.map((p) => {
+                            const label = `${p.first_name || ""} ${p.last_name || ""}${
+                              p.person_id_number ? ` (#${p.person_id_number})` : ""
+                            }`.trim();
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                onMouseDown={(e) => {
+                                  e.preventDefault();
+                                  setSelectedPersonId(p.id);
+                                  setPersonSearch(label);
+                                  setPersonDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3 py-2 text-xs hover:bg-accent hover:text-accent-foreground transition-colors ${
+                                  selectedPersonId === p.id ? "bg-accent/60 font-medium" : ""
+                                }`}
+                              >
+                                {label}
+                              </button>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 <div className="space-y-1">
