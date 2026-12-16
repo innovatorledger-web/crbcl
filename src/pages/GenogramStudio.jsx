@@ -243,7 +243,7 @@ export default function GenogramStudio() {
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {["First Nations", "Métis", "Inuit", "Non-Indigenous", "Mixed"].map((i) => (
+                    {["First Nation", "First Nations", "Non-Status First Nation", "Métis", "Inuit", "Non-Indigenous", "Mixed"].map((i) => (
                       <SelectItem key={i} value={i}>{i}</SelectItem>
                     ))}
                   </SelectContent>

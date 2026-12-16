@@ -1091,7 +1091,9 @@ export default function NewIntake() {
                         <SelectValue placeholder="Select..." />
                       </SelectTrigger>
                       <SelectContent>
+                        <SelectItem value="First Nation">First Nation</SelectItem>
                         <SelectItem value="First Nations">First Nations</SelectItem>
+                        <SelectItem value="Non-Status First Nation">Non-Status First Nation</SelectItem>
                         <SelectItem value="Métis">Métis</SelectItem>
                         <SelectItem value="Inuit">Inuit</SelectItem>
                         <SelectItem value="Non-Indigenous">Non-Indigenous</SelectItem>

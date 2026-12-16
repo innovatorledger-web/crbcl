@@ -340,7 +340,9 @@ export default function EditClientModal({ isOpen, onClose, client, onSuccess }) 
                   onChange={(e) => handleChange("indigenous_identity", e.target.value)}
                   className="mt-1 w-full h-9 rounded-md border border-input bg-background px-3 text-xs focus:ring-1 focus:ring-primary"
                 >
+                  <option value="First Nation">First Nation</option>
                   <option value="First Nations">First Nations</option>
+                  <option value="Non-Status First Nation">Non-Status First Nation</option>
                   <option value="Métis">Métis</option>
                   <option value="Inuit">Inuit</option>
                   <option value="Non-Indigenous">Non-Indigenous</option>

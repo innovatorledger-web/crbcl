@@ -110,7 +110,7 @@ export default function Families() {
               <div><Label>Risk Level</Label><Select value={form.risk_level} onValueChange={v => setForm({...form, risk_level: v})}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{["Low", "Medium", "High", "Critical"].map(r => <SelectItem key={r} value={r}>{r}</SelectItem>)}</SelectContent></Select></div>
             </div>
             <div className="grid grid-cols-2 gap-3">
-              <div><Label>Indigenous Identity</Label><Select value={form.indigenous_identity} onValueChange={v => setForm({...form, indigenous_identity: v})}><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger><SelectContent>{["First Nations", "Métis", "Inuit", "Non-Indigenous", "Mixed"].map(i => <SelectItem key={i} value={i}>{i}</SelectItem>)}</SelectContent></Select></div>
+              <div><Label>Indigenous Identity</Label><Select value={form.indigenous_identity} onValueChange={v => setForm({...form, indigenous_identity: v})}><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger><SelectContent>{["First Nation", "First Nations", "Non-Status First Nation", "Métis", "Inuit", "Non-Indigenous", "Mixed"].map(i => <SelectItem key={i} value={i}>{i}</SelectItem>)}</SelectContent></Select></div>
               <div><Label>Members</Label><Input type="number" min={1} value={form.total_members} onChange={e => setForm({...form, total_members: parseInt(e.target.value) || 1})} /></div>
             </div>
             <div><Label>Band / Nation</Label><Input value={form.band_nation} onChange={e => setForm({...form, band_nation: e.target.value})} /></div>
