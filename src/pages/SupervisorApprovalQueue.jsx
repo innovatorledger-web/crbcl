@@ -40,11 +40,15 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { useToast } from "@/components/ui/use-toast";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
 
 export default function SupervisorApprovalQueue() {
   const navigate = useNavigate();
   const location = useLocation();
-  const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
+  const isAdminRoute = location.pathname.startsWith("/admin/intake");
+  const basePath = isAdminRoute ? "/admin/intake" : "/intake";
+  const { activeTeamId, activeTeam, activeBackendTeam, backendTeamsLoaded, filterRecordsForActiveTeam } = useTeamWorkspace();
+  const scopedTeam = isAdminRoute ? null : activeTeam;
   const [searchParams, setSearchParams] = useSearchParams();
   const { toast } = useToast();
 
@@ -88,11 +92,19 @@ export default function SupervisorApprovalQueue() {
 
   // ── DATA FETCHING ───────────────────────────────────────────────────────────
   const fetchReferrals = async () => {
+    if (scopedTeam && activeTeamId && !backendTeamsLoaded) return;
     try {
       setReferralsLoading(true);
-      const res = await referralsApi.getApprovalQueue({ page: 1, page_size: 50 });
-      setReferralQueue(res.items || []);
-      setReferralsTotal(res.total || 0);
+      const teamUuid = scopedTeam && activeBackendTeam?.id ? activeBackendTeam.id : undefined;
+      const res = await referralsApi.getApprovalQueue({
+        page: 1,
+        page_size: 50,
+        team_id: teamUuid,
+      });
+      const rawItems = res.items || [];
+      const items = scopedTeam && !teamUuid ? filterRecordsForActiveTeam(rawItems, "referral") : rawItems;
+      setReferralQueue(items);
+      setReferralsTotal(scopedTeam && !teamUuid ? items.length : (res.total || 0));
     } catch (err) {
       toast({
         title: "Error loading referrals",
@@ -105,11 +117,21 @@ export default function SupervisorApprovalQueue() {
   };
 
   const fetchClients = async () => {
+    if (scopedTeam && activeTeamId && !backendTeamsLoaded) return;
     try {
       setClientsLoading(true);
-      const res = await clientsApi.getPendingApprovals(0, 50);
-      setClientQueue(res.items || []);
-      setClientsTotal(res.pagination?.total ?? res.total ?? res.items?.length ?? 0);
+      const teamUuid = scopedTeam && activeBackendTeam?.id ? activeBackendTeam.id : null;
+      const res = scopedTeam
+        ? await clientsApi.listFiltered("PENDING_APPROVAL", 50, 0, false, teamUuid)
+        : await clientsApi.getPendingApprovals(0, 50);
+      const rawItems = res.items || [];
+      const items = scopedTeam && !teamUuid ? filterRecordsForActiveTeam(rawItems, "client") : rawItems;
+      setClientQueue(items);
+      setClientsTotal(
+        scopedTeam && !teamUuid
+          ? items.length
+          : (res.pagination?.total ?? res.total ?? items.length ?? 0)
+      );
     } catch (err) {
       toast({
         title: "Error loading client proposals",
@@ -127,9 +149,11 @@ export default function SupervisorApprovalQueue() {
   };
 
   useEffect(() => {
+    setReferralQueue([]);
+    setClientQueue([]);
     fetchReferrals();
     fetchClients();
-  }, []);
+  }, [activeTeamId, activeBackendTeam?.id, backendTeamsLoaded]);
 
   // ── REFERRAL ACTIONS ────────────────────────────────────────────────────────
   const handleExecuteReferralAction = async () => {

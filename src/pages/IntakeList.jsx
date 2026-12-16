@@ -11,6 +11,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/components/ui/use-toast";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
+import TeamRoutedIntakesSection from "@/components/teams/TeamRoutedIntakesSection";
 
 const STATUS_BADGES = {
   DRAFT: { label: "Draft", variant: "secondary", bg: "bg-slate-100 text-slate-800 border-slate-300" },
@@ -89,27 +91,47 @@ export default function IntakeList() {
   const { toast } = useToast();
   const navigate = useNavigate();
   const location = useLocation();
-  const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
+  const isAdminRoute = location.pathname.startsWith("/admin/intake");
+  const basePath = isAdminRoute ? "/admin/intake" : "/intake";
+  const { activeTeamId, activeTeam, activeBackendTeam, backendTeamsLoaded, filterRecordsForActiveTeam } = useTeamWorkspace();
+  const scopedTeam = isAdminRoute ? null : activeTeam;
 
   const fetchReferrals = async () => {
+    if (!isAdminRoute && activeTeamId && !backendTeamsLoaded) {
+      return;
+    }
     try {
       setLoading(true);
       setAccessDenied(false);
+      const teamUuid = scopedTeam && activeBackendTeam?.id ? activeBackendTeam.id : undefined;
       const res = await referralsApi.list({
         page,
         page_size: 15,
         search: search || undefined,
         status: statusFilter !== "all" ? statusFilter : undefined,
         priority: priorityFilter !== "all" ? priorityFilter : undefined,
+        team_id: teamUuid,
       });
-      setReferrals(res.items || []);
-      setTotal(res.total || 0);
-      setTotalPages(res.total_pages || 1);
+      const rawItems = res.items || [];
+      const items = scopedTeam && !teamUuid
+        ? filterRecordsForActiveTeam(rawItems, "referral")
+        : rawItems;
+      setReferrals(items);
+      setTotal(scopedTeam && !teamUuid ? items.length : (res.total || 0));
+      setTotalPages(scopedTeam && !teamUuid ? 1 : (res.total_pages || 1));
 
       if (canApproveIntake) {
         try {
-          const queueRes = await referralsApi.getApprovalQueue({ page: 1, page_size: 1 });
-          setPendingCount(queueRes.total || 0);
+          const queueRes = await referralsApi.getApprovalQueue({
+            page: 1,
+            page_size: teamUuid || !scopedTeam ? 1 : 50,
+            team_id: teamUuid,
+          });
+          if (scopedTeam && !teamUuid) {
+            setPendingCount(filterRecordsForActiveTeam(queueRes.items || [], "referral").length);
+          } else {
+            setPendingCount(queueRes.total || 0);
+          }
         } catch {
           // non-critical queue count
         }
@@ -135,8 +157,11 @@ export default function IntakeList() {
   };
 
   useEffect(() => {
+    setReferrals([]);
+    setTotal(0);
+    setPendingCount(0);
     fetchReferrals();
-  }, [page, statusFilter, priorityFilter]);
+  }, [page, statusFilter, priorityFilter, activeTeamId, activeBackendTeam?.id, backendTeamsLoaded]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -176,9 +201,12 @@ export default function IntakeList() {
               <Inbox className="w-6 h-6" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold font-heading text-foreground">
-                Intake & Referrals
-              </h1>
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-2xl font-bold font-heading text-foreground">
+                  Intake &amp; Referrals
+                </h1>
+                {scopedTeam && <Badge variant="secondary">{scopedTeam.name}</Badge>}
+              </div>
               <p className="text-sm text-muted-foreground">
                 Front-door referral logging, multi-child screening assessments, and supervisor decisions
               </p>
@@ -265,6 +293,14 @@ export default function IntakeList() {
           </CardContent>
         </Card>
       </div>
+
+      {scopedTeam && (
+        <TeamRoutedIntakesSection
+          teamCode={scopedTeam.teamCode}
+          primaryDepartment={scopedTeam.primaryDepartment}
+          teamName={scopedTeam.name}
+        />
+      )}
 
       {/* Filter and Search Bar */}
       <Card className="border shadow-sm">

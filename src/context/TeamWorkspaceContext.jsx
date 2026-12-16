@@ -102,7 +102,7 @@ export const TEAM_WORKSPACE_CONFIGS = {
     departmentAliases: ["intake & assessment", "intake & investigations", "intake & referrals"],
     caseTypes: ["INTAKE", "INVESTIGATION"],
     keywords: ["intake", "referral", "screening"],
-    sidebarPaths: ["/intake/new", "/intake", "/intake-contact-us", "/cases", "/clients", "/families", "/schedule", "/incidents", "/company-policy"],
+    sidebarPaths: ["/intake-assessment", "/intake/new", "/intake", "/cases", "/clients", "/families", "/schedule", "/incidents", "/company-policy"],
   },
   11: {
     teamCode: "quality_assurance",
@@ -258,6 +258,7 @@ export function TeamWorkspaceProvider({ children }) {
   const location = useLocation();
   const { isAuthenticated } = useAuth();
   const [backendTeams, setBackendTeams] = useState([]);
+  const [backendTeamsLoaded, setBackendTeamsLoaded] = useState(false);
   const [activeTeamId, setActiveTeamIdState] = useState(() => {
     const initialPathId =
       typeof window !== "undefined" ? resolveTeamIdFromPath(window.location.pathname) : undefined;
@@ -273,9 +274,11 @@ export function TeamWorkspaceProvider({ children }) {
   useEffect(() => {
     if (!isAuthenticated) {
       setBackendTeams([]);
+      setBackendTeamsLoaded(true);
       return;
     }
     let mounted = true;
+    setBackendTeamsLoaded(false);
     api
       .get("/api/v1/teams")
       .then((res) => {
@@ -283,7 +286,10 @@ export function TeamWorkspaceProvider({ children }) {
         const list = Array.isArray(res) ? res : res?.items || [];
         setBackendTeams(list);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (mounted) setBackendTeamsLoaded(true);
+      });
     return () => {
       mounted = false;
     };
@@ -416,11 +422,12 @@ export function TeamWorkspaceProvider({ children }) {
       activeTeam,
       activeBackendTeam: activeTeam?.backendTeam || null,
       backendTeams,
+      backendTeamsLoaded,
       setActiveTeam,
       clearTeam,
       filterRecordsForActiveTeam,
     }),
-    [activeTeamId, activeTeam, backendTeams, setActiveTeam, clearTeam, filterRecordsForActiveTeam]
+    [activeTeamId, activeTeam, backendTeams, backendTeamsLoaded, setActiveTeam, clearTeam, filterRecordsForActiveTeam]
   );
 
   return <TeamWorkspaceContext.Provider value={value}>{children}</TeamWorkspaceContext.Provider>;
@@ -434,6 +441,7 @@ export function useTeamWorkspace() {
       activeTeam: null,
       activeBackendTeam: null,
       backendTeams: [],
+      backendTeamsLoaded: true,
       setActiveTeam: () => {},
       clearTeam: () => {},
       filterRecordsForActiveTeam: (r) => r,

@@ -128,7 +128,12 @@ class ReferralRepository:
             query = query.where(Referral.assigned_worker_id == assigned_worker_id)
 
         if assigned_team_id:
-            query = query.where(Referral.assigned_team_id == assigned_team_id)
+            query = query.where(
+                or_(
+                    Referral.assigned_team_id == assigned_team_id,
+                    Referral.dispositions.any(ChildDisposition.destination_team_id == assigned_team_id),
+                )
+            )
 
         if date_from:
             query = query.where(Referral.received_date >= date_from)

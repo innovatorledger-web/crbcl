@@ -391,11 +391,13 @@ export default function Sidebar() {
         )}
         {visibleNavItems.map((item) => {
           const isActive =
-            item.path === "/intake"
-              ? location.pathname === "/intake" ||
-                (location.pathname.startsWith("/intake/") && !location.pathname.startsWith("/intake/new"))
-              : location.pathname === item.path ||
-                (item.path !== "/" && location.pathname.startsWith(`${item.path}/`));
+            item.path === activeTeam?.canonicalPath
+              ? location.pathname === item.path
+              : item.path === "/intake"
+                ? location.pathname === "/intake" ||
+                  (location.pathname.startsWith("/intake/") && !location.pathname.startsWith("/intake/new"))
+                : location.pathname === item.path ||
+                  (item.path !== "/" && location.pathname.startsWith(`${item.path}/`));
           return (
             <Link
               key={`${item.label}-${item.path}`}

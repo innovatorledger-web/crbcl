@@ -15,7 +15,7 @@ export const TEAM_CANONICAL_PATHS = {
   7: "/cultural-traditional-healing",
   8: "/youth-children-programs",
   9: "/clinical-wellness",
-  10: "/intake",
+  10: "/intake-assessment",
   11: "/quality-assurance-practice",
   12: "/legal-jurisdiction",
   13: "/human-resources",
@@ -29,7 +29,8 @@ export const TEAM_CANONICAL_PATHS = {
   21: "/culture-team",
   22: "/post-majority",
   23: "/office-coordinator",
-  24: "/front-desk",
+  24: "/intake-contact-us",
+  25: "/policy-data",
 };
 
 export const PATH_TO_TEAM_ID = {
@@ -42,7 +43,7 @@ export const PATH_TO_TEAM_ID = {
   "/cultural-traditional-healing": 7,
   "/youth-children-programs": 8,
   "/clinical-wellness": 9,
-  "/intake": 10,
+  "/intake-assessment": 10,
   "/quality-assurance-practice": 11,
   "/quality-assurance-practice-standards": 11,
   "/legal-jurisdiction": 12,
@@ -63,6 +64,7 @@ export const PATH_TO_TEAM_ID = {
   "/front-desk": 24,
   "/intake-contact-us": 24,
   "/front-desk-first-impression": 24,
+  "/policy-data": 25,
 };
 
 export const TEAMS = [

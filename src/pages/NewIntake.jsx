@@ -15,6 +15,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/components/ui/use-toast";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
 import CrbclIntakeFormBody, {
   buildCrBclIntakePayload,
   createEmptyCrBclIntakeState,
@@ -40,8 +41,10 @@ export default function NewIntake() {
   const [searchParams] = useSearchParams();
   const submissionId = searchParams.get("submissionId");
   const isReferral = searchParams.get("type") === "referral";
-  const basePath = location.pathname.startsWith("/admin/intake") ? "/admin/intake" : "/intake";
+  const isAdminRoute = location.pathname.startsWith("/admin/intake");
+  const basePath = isAdminRoute ? "/admin/intake" : "/intake";
   const returnQueuePath = "/intake-contact-us";
+  const { activeTeam, activeBackendTeam } = useTeamWorkspace();
   const { toast } = useToast();
   const [submitting, setSubmitting] = useState(false);
   const [loadingSubmission, setLoadingSubmission] = useState(Boolean(submissionId));
@@ -525,6 +528,7 @@ export default function NewIntake() {
         risk_level: riskLevel || undefined,
         community: community.trim() || crbclApplicant.band?.trim() || undefined,
         origin_agency: originAgency.trim() || crbclForm.referral_source || undefined,
+        assigned_team_id: !isAdminRoute && activeBackendTeam?.id ? activeBackendTeam.id : undefined,
         notes: notesPayload,
         summary: summary.trim(),
         immediate_safety_concerns: immediateSafety,
@@ -686,6 +690,11 @@ export default function NewIntake() {
                     ? "Community Referral"
                     : "Intake Referral"}
                 </Badge>
+                {!isAdminRoute && activeTeam && (
+                  <Badge variant="secondary" className="text-xs">
+                    {activeTeam.name}
+                  </Badge>
+                )}
                 {loadedSubmission?.submission_number && (
                   <Badge variant="outline" className="font-mono text-xs">
                     {loadedSubmission.submission_number}

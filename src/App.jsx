@@ -311,6 +311,7 @@ const AuthenticatedApp = () => {
             <Route path="/cultural-traditional-healing" element={<TeamDashboard teamId={7} />} />
             <Route path="/youth-children-programs" element={<TeamDashboard teamId={8} />} />
             <Route path="/clinical-wellness" element={<TeamDashboard teamId={9} />} />
+            <Route path="/intake-assessment" element={<TeamDashboard teamId={10} />} />
             <Route path="/quality-assurance-practice" element={<TeamDashboard teamId={11} />} />
             <Route path="/quality-assurance-practice-standards" element={<TeamDashboard teamId={11} />} />
             <Route path="/legal-jurisdiction" element={<TeamDashboard teamId={12} />} />
