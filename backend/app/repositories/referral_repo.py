@@ -9,6 +9,9 @@ from sqlalchemy import case, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.front_desk import FrontDeskSubmission
+from app.models.team import Team
+from app.services.workflow_notification_service import resolve_department_aliases
 from app.models.referral import (
     ChildDisposition,
     IntakeDecision,
@@ -128,10 +131,30 @@ class ReferralRepository:
             query = query.where(Referral.assigned_worker_id == assigned_worker_id)
 
         if assigned_team_id:
+            team_row = (
+                await self.db.execute(select(Team).where(Team.id == assigned_team_id))
+            ).scalar_one_or_none()
+            sub_conditions = [FrontDeskSubmission.destination_team_id == assigned_team_id]
+            if team_row:
+                aliases = resolve_department_aliases(team_row.name, team_row.code)
+                if aliases:
+                    sub_conditions.append(
+                        func.lower(func.trim(FrontDeskSubmission.destination_department)).in_(aliases)
+                    )
+                if str(team_row.code or "").lower().strip() == "post_majority":
+                    sub_conditions.append(FrontDeskSubmission.destination_department.ilike("%post%majority%"))
+                    sub_conditions.append(FrontDeskSubmission.destination_department.ilike("%young adult%"))
+
+            linked_ref_subq = select(FrontDeskSubmission.resulting_referral_id).where(
+                FrontDeskSubmission.deleted_at.is_(None),
+                FrontDeskSubmission.resulting_referral_id.is_not(None),
+                or_(*sub_conditions),
+            )
             query = query.where(
                 or_(
                     Referral.assigned_team_id == assigned_team_id,
                     Referral.dispositions.any(ChildDisposition.destination_team_id == assigned_team_id),
+                    Referral.id.in_(linked_ref_subq),
                 )
             )
 

@@ -28,7 +28,12 @@ const STATUS_BADGE = {
   RETURNED_TO_FRONT_DESK: "bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800",
 };
 
-export default function TeamRoutedIntakesSection({ teamCode, primaryDepartment, teamName }) {
+export default function TeamRoutedIntakesSection({
+  teamCode,
+  primaryDepartment,
+  teamName,
+  onItemsLoaded,
+}) {
   const navigate = useNavigate();
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -47,18 +52,22 @@ export default function TeamRoutedIntakesSection({ teamCode, primaryDepartment, 
         department: primaryDepartment,
         limit: 50,
       });
-      setItems(Array.isArray(res?.items) ? res.items : []);
+      const list = Array.isArray(res?.items) ? res.items : [];
+      setItems(list);
+      onItemsLoaded?.(list);
     } catch {
       setItems([]);
+      onItemsLoaded?.([]);
     } finally {
       setLoading(false);
     }
-  }, [teamCode, primaryDepartment]);
+  }, [teamCode, primaryDepartment, onItemsLoaded]);
 
   useEffect(() => {
     setItems([]);
+    onItemsLoaded?.([]);
     loadQueue();
-  }, [loadQueue]);
+  }, [loadQueue, onItemsLoaded]);
 
   const handleAccept = async (sub) => {
     setActingId(sub.id);
@@ -230,7 +239,18 @@ export default function TeamRoutedIntakesSection({ teamCode, primaryDepartment, 
                       Return
                     </Button>
                   )}
-                  {!sub.resulting_referral_id && (
+                  {sub.resulting_referral_id ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      className="h-7 px-2.5 text-xs gap-1"
+                      onClick={() => navigate(`/intake/${sub.resulting_referral_id}`)}
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                      View Referral
+                    </Button>
+                  ) : (
                     <Button
                       type="button"
                       size="sm"
@@ -319,6 +339,33 @@ export default function TeamRoutedIntakesSection({ teamCode, primaryDepartment, 
               >
                 Return
               </Button>
+            )}
+            {selected && (
+              selected.resulting_referral_id ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setInspectOpen(false);
+                    navigate(`/intake/${selected.resulting_referral_id}`);
+                  }}
+                >
+                  View Referral
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setInspectOpen(false);
+                    navigate(`/intake/new?submissionId=${selected.id}`);
+                  }}
+                >
+                  Open Intake Form
+                </Button>
+              )
             )}
             {selected && selected.status !== "ACCEPTED" && (
               <Button

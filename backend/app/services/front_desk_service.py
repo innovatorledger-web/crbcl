@@ -22,6 +22,7 @@ from app.models.front_desk import (
 )
 from app.models.referral import Referral, ReferralReporter
 from app.models.role import UserRole
+from app.models.team import Team
 from app.models.user import User
 from app.repositories.referral_repo import ReferralRepository
 from app.schemas.front_desk import (
@@ -115,6 +116,21 @@ class FrontDeskService:
             await self.db.flush()
 
         return f"FD-{current_year}-{next_val:06d}"
+
+    async def _resolve_team_id_for_department(self, department: str | None) -> uuid.UUID | None:
+        if not department or not department.strip():
+            return None
+        aliases = resolve_department_aliases(department)
+        if not aliases:
+            return None
+        team_res = await self.db.execute(select(Team.id, Team.code, Team.name).where(Team.is_active.is_(True)))
+        for t_id, t_code, t_name in team_res.all():
+            if (
+                str(t_code or "").lower().strip() in aliases
+                or str(t_name or "").lower().strip() in aliases
+            ):
+                return t_id
+        return None
 
     async def _record_routing_history(
         self,
@@ -441,11 +457,20 @@ class FrontDeskService:
 
         submission.status = "ROUTED"
         submission.destination_department = route_req.destination_department.strip()
-        submission.destination_team_id = route_req.destination_team_id
+        resolved_team_id = route_req.destination_team_id or await self._resolve_team_id_for_department(
+            submission.destination_department
+        )
+        submission.destination_team_id = resolved_team_id
         submission.urgency = route_req.urgency
         submission.front_desk_worker_id = user_id
         if route_req.routing_notes:
             submission.front_desk_notes = route_req.routing_notes
+
+        if submission.resulting_referral_id and resolved_team_id:
+            ref_res = await self.db.execute(select(Referral).where(Referral.id == submission.resulting_referral_id))
+            linked_ref = ref_res.scalar_one_or_none()
+            if linked_ref:
+                linked_ref.assigned_team_id = resolved_team_id
 
         await self._record_routing_history(
             submission_id=submission.id,
@@ -538,6 +563,18 @@ class FrontDeskService:
         submission.department_worker_id = user_id
         if notes:
             submission.department_notes = notes
+        if normalized == "ACCEPTED":
+            if not submission.destination_team_id and submission.destination_department:
+                submission.destination_team_id = await self._resolve_team_id_for_department(
+                    submission.destination_department
+                )
+            if submission.resulting_referral_id and submission.destination_team_id:
+                ref_res = await self.db.execute(
+                    select(Referral).where(Referral.id == submission.resulting_referral_id)
+                )
+                linked_ref = ref_res.scalar_one_or_none()
+                if linked_ref and not linked_ref.assigned_team_id:
+                    linked_ref.assigned_team_id = submission.destination_team_id
 
         await self._record_routing_history(
             submission_id=submission.id,

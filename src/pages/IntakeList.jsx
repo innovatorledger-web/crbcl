@@ -44,6 +44,7 @@ export default function IntakeList() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [pendingCount, setPendingCount] = useState(0);
+  const [routedIntakes, setRoutedIntakes] = useState([]);
 
   const [canCreateIntake] = useState(() => {
     try {
@@ -163,6 +164,25 @@ export default function IntakeList() {
     fetchReferrals();
   }, [page, statusFilter, priorityFilter, activeTeamId, activeBackendTeam?.id, backendTeamsLoaded]);
 
+  useEffect(() => {
+    setRoutedIntakes([]);
+  }, [activeTeamId]);
+
+  const referralIdSet = new Set(referrals.map((r) => r.id));
+  const unlinkedRouted = scopedTeam
+    ? routedIntakes.filter((s) => !s.resulting_referral_id || !referralIdSet.has(s.resulting_referral_id))
+    : [];
+  const kpiTotal = total + unlinkedRouted.length;
+  const kpiPending =
+    pendingCount +
+    unlinkedRouted.filter((s) => s.status === "ROUTED" || s.status === "DEPARTMENT_REVIEW").length;
+  const kpiUrgent =
+    referrals.filter((r) => r.priority === "Crisis" || r.priority === "High").length +
+    unlinkedRouted.filter((s) => s.urgency === "Critical" || s.urgency === "High").length;
+  const kpiApproved =
+    referrals.filter((r) => r.status === "APPROVED").length +
+    unlinkedRouted.filter((s) => s.status === "ACCEPTED").length;
+
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setPage(1);
@@ -245,7 +265,7 @@ export default function IntakeList() {
           <CardContent className="p-4 flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase">Total In Registry</p>
-              <p className="text-2xl font-bold text-foreground mt-1">{total}</p>
+              <p className="text-2xl font-bold text-foreground mt-1">{kpiTotal}</p>
             </div>
             <div className="p-3 rounded-lg bg-blue-50 text-blue-600">
               <FileText className="w-5 h-5" />
@@ -257,7 +277,7 @@ export default function IntakeList() {
           <CardContent className="p-4 flex items-center justify-between">
             <div>
               <p className="text-xs font-medium text-purple-900 uppercase">Pending Approval</p>
-              <p className="text-2xl font-bold text-purple-900 mt-1">{pendingCount}</p>
+              <p className="text-2xl font-bold text-purple-900 mt-1">{kpiPending}</p>
             </div>
             <div className="p-3 rounded-lg bg-purple-100 text-purple-700">
               <Clock className="w-5 h-5" />
@@ -270,7 +290,7 @@ export default function IntakeList() {
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase">Crisis / Urgent</p>
               <p className="text-2xl font-bold text-red-600 mt-1">
-                {referrals.filter(r => r.priority === 'Crisis' || r.priority === 'High').length}
+                {kpiUrgent}
               </p>
             </div>
             <div className="p-3 rounded-lg bg-red-50 text-red-600">
@@ -284,7 +304,7 @@ export default function IntakeList() {
             <div>
               <p className="text-xs font-medium text-muted-foreground uppercase">Approved & Routed</p>
               <p className="text-2xl font-bold text-emerald-600 mt-1">
-                {referrals.filter(r => r.status === 'APPROVED').length}
+                {kpiApproved}
               </p>
             </div>
             <div className="p-3 rounded-lg bg-emerald-50 text-emerald-600">
@@ -299,6 +319,7 @@ export default function IntakeList() {
           teamCode={scopedTeam.teamCode}
           primaryDepartment={scopedTeam.primaryDepartment}
           teamName={scopedTeam.name}
+          onItemsLoaded={setRoutedIntakes}
         />
       )}
 
