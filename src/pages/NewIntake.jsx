@@ -133,6 +133,8 @@ export default function NewIntake() {
                 first_name: c.first_name,
                 last_name: c.last_name,
                 person_id_number: c.person_id_number,
+                phone: c.phone,
+                date_of_birth: c.date_of_birth,
                 client_type: c.client_type,
               }));
             setAvailablePersons(mapped);
@@ -152,18 +154,28 @@ export default function NewIntake() {
   }, []);
 
   useEffect(() => {
-    const q = personSearch.trim();
-    if (q.length < 2 || selectedPersonId) return;
+    const cleanQuery = personSearch.trim().replace(/^#/, "");
+    if (cleanQuery.length < 2 || selectedPersonId) return;
     const timer = setTimeout(() => {
       referralsApi
-        .listPersons({ query: q, limit: 50 })
+        .listPersons({ query: personSearch.trim(), limit: 50 })
         .then((res) => {
           const items = (res?.items || res || []).filter((p) => Boolean(p?.id));
           if (items.length === 0) return;
           setAvailablePersons((prev) => {
-            const seen = new Set(prev.map((x) => x.id));
-            const additions = items.filter((x) => !seen.has(x.id));
-            return additions.length > 0 ? [...prev, ...additions] : prev;
+            const byId = new Map(prev.map((x) => [x.id, x]));
+            let changed = false;
+            for (const item of items) {
+              const existing = byId.get(item.id);
+              if (!existing) {
+                byId.set(item.id, item);
+                changed = true;
+              } else if ((!existing.phone && item.phone) || (!existing.date_of_birth && item.date_of_birth)) {
+                byId.set(item.id, { ...existing, ...item });
+                changed = true;
+              }
+            }
+            return changed ? Array.from(byId.values()) : prev;
           });
         })
         .catch(() => {});
@@ -172,12 +184,41 @@ export default function NewIntake() {
   }, [personSearch, selectedPersonId]);
 
   const filteredPersons = useMemo(() => {
-    const q = personSearch.trim().toLowerCase();
-    if (!q) return availablePersons;
-    return availablePersons.filter((p) => {
-      const fullName = `${p.first_name || ""} ${p.last_name || ""}`.trim().toLowerCase();
+    const raw = personSearch.trim().toLowerCase();
+    if (!raw) return availablePersons;
+    const normalizedExact = raw.replace(/^#/, "");
+    const tokens = raw
+      .split(/\s+/)
+      .map((t) => t.replace(/^#/, ""))
+      .filter(Boolean);
+    if (tokens.length === 0) return availablePersons;
+
+    const matches = availablePersons.filter((p) => {
+      const fullName = [p.first_name, p.middle_name, p.last_name, p.preferred_name]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
       const idNum = String(p.person_id_number || "").toLowerCase();
-      return fullName.includes(q) || idNum.includes(q);
+      const rawPhone = String(p.phone || "").toLowerCase();
+      const phoneDigits = rawPhone.replace(/\D/g, "");
+      const dob = String(p.date_of_birth || "").toLowerCase();
+
+      return tokens.every((tok) => {
+        const tokDigits = tok.replace(/\D/g, "");
+        return (
+          fullName.includes(tok) ||
+          idNum.includes(tok) ||
+          rawPhone.includes(tok) ||
+          dob.includes(tok) ||
+          (tokDigits.length > 0 && (idNum.includes(tokDigits) || phoneDigits.includes(tokDigits)))
+        );
+      });
+    });
+
+    return matches.sort((a, b) => {
+      const aExact = String(a.person_id_number || "").toLowerCase() === normalizedExact ? 1 : 0;
+      const bExact = String(b.person_id_number || "").toLowerCase() === normalizedExact ? 1 : 0;
+      return bExact - aExact;
     });
   }, [availablePersons, personSearch]);
 
@@ -1188,7 +1229,7 @@ export default function NewIntake() {
                     <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     <Input
                       className="h-9 pl-8 pr-8 bg-background"
-                      placeholder="Type client name or ID..."
+                      placeholder="Type client name, ID #, or phone..."
                       value={personSearch}
                       onFocus={() => setPersonDropdownOpen(true)}
                       onKeyDown={(e) => {
@@ -1224,9 +1265,16 @@ export default function NewIntake() {
                           </div>
                         ) : (
                           filteredPersons.map((p) => {
-                            const label = `${p.first_name || ""} ${p.last_name || ""}${
+                            const fullName = `${p.first_name || ""} ${p.last_name || ""}`.trim();
+                            const label = `${fullName}${
                               p.person_id_number ? ` (#${p.person_id_number})` : ""
                             }`.trim();
+                            const metaLine = [
+                              p.phone || null,
+                              p.date_of_birth ? `DOB: ${p.date_of_birth}` : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" • ");
                             return (
                               <button
                                 key={p.id}
@@ -1241,7 +1289,19 @@ export default function NewIntake() {
                                   selectedPersonId === p.id ? "bg-accent/60 font-medium" : ""
                                 }`}
                               >
-                                {label}
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-medium truncate">{fullName || "Unnamed Client"}</span>
+                                  {p.person_id_number && (
+                                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground shrink-0">
+                                      ID #{p.person_id_number}
+                                    </span>
+                                  )}
+                                </div>
+                                {metaLine && (
+                                  <div className="text-[11px] text-muted-foreground truncate mt-0.5">
+                                    {metaLine}
+                                  </div>
+                                )}
                               </button>
                             );
                           })

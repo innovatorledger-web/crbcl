@@ -66,25 +66,33 @@ class PersonRepository(BaseRepository[Person]):
         stmt = select(Person).where(Person.deleted_at.is_(None))
 
         if person_id_number and person_id_number.strip():
-            stmt = stmt.where(Person.person_id_number.ilike(f"%{person_id_number.strip()}%"))
-        elif query_text and query_text.strip().isdigit():
-            clean_digits = query_text.strip()
-            stmt = stmt.where(
-                or_(
-                    Person.person_id_number.ilike(f"%{clean_digits}%"),
-                    Person.phone.ilike(f"%{clean_digits}%"),
-                )
-            )
+            clean_id = person_id_number.strip().lstrip("#")
+            stmt = stmt.where(Person.person_id_number.ilike(f"%{clean_id}%"))
         elif query_text and query_text.strip():
-            term = f"%{query_text.strip()}%"
-            stmt = stmt.where(
-                or_(
-                    Person.first_name.ilike(term),
-                    Person.last_name.ilike(term),
-                    Person.preferred_name.ilike(term),
-                    Person.aliases.ilike(term),
-                )
+            normalized_phone = func.replace(
+                func.replace(
+                    func.replace(func.replace(func.coalesce(Person.phone, ""), "-", ""), " ", ""),
+                    "(",
+                    "",
+                ),
+                ")",
+                "",
             )
+            tokens = [t.lstrip("#") for t in query_text.strip().split() if t.lstrip("#")]
+            for tok in tokens:
+                token_clauses = [
+                    Person.first_name.ilike(f"%{tok}%"),
+                    Person.last_name.ilike(f"%{tok}%"),
+                    Person.preferred_name.ilike(f"%{tok}%"),
+                    Person.aliases.ilike(f"%{tok}%"),
+                    Person.person_id_number.ilike(f"%{tok}%"),
+                    Person.phone.ilike(f"%{tok}%"),
+                ]
+                tok_digits = "".join(ch for ch in tok if ch.isdigit())
+                if tok_digits:
+                    token_clauses.append(Person.person_id_number.ilike(f"%{tok_digits}%"))
+                    token_clauses.append(normalized_phone.ilike(f"%{tok_digits}%"))
+                stmt = stmt.where(or_(*token_clauses))
 
         if date_of_birth:
             stmt = stmt.where(Person.date_of_birth == date_of_birth)

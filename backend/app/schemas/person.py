@@ -246,6 +246,7 @@ class PersonSearchResultResponse(BaseModel):
     preferred_name: str | None = None
     date_of_birth: date | None = None
     gender: str | None = None
+    phone: str | None = None
     created_at: datetime
     client_id: uuid.UUID | None = None
     client_approval_status: str | None = None
