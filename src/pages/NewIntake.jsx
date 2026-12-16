@@ -630,38 +630,55 @@ export default function NewIntake() {
     <Card className="border border-border bg-card shadow-sm rounded-xl">
       <CardHeader className="pb-3 border-b border-border">
         <CardTitle className="text-base font-semibold text-foreground border-l-4 border-primary pl-2.5">
-          Initial Priority <span className="text-destructive">*</span>
+          Initial Priority &amp; Risk Assessment <span className="text-destructive">*</span>
         </CardTitle>
       </CardHeader>
       <CardContent className="pt-4">
-        <div className="space-y-1.5 max-w-md">
-          <Label htmlFor="priority">
-            Initial Priority <span className="text-destructive">*</span>
-          </Label>
-          <Select
-            value={priority}
-            onValueChange={(val) => {
-              setPriority(val);
-              setPriorityError(false);
-            }}
-          >
-            <SelectTrigger
-              id="priority"
-              className={
-                priorityError && !priority
-                  ? "border-destructive ring-1 ring-destructive"
-                  : ""
-              }
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="priority">
+              Initial Priority <span className="text-destructive">*</span>
+            </Label>
+            <Select
+              value={priority}
+              onValueChange={(val) => {
+                setPriority(val);
+                setPriorityError(false);
+              }}
             >
-              <SelectValue placeholder="Select..." />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="Crisis">Crisis (Immediate Safety Intervention)</SelectItem>
-              <SelectItem value="High">High (Within 24 Hours)</SelectItem>
-              <SelectItem value="Medium">Medium (Standard Assessment)</SelectItem>
-              <SelectItem value="Low">Low (Routine Support)</SelectItem>
-            </SelectContent>
-          </Select>
+              <SelectTrigger
+                id="priority"
+                className={
+                  priorityError && !priority
+                    ? "border-destructive ring-1 ring-destructive"
+                    : ""
+                }
+              >
+                <SelectValue placeholder="Select..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Crisis">Crisis (Immediate Safety Intervention)</SelectItem>
+                <SelectItem value="High">High (Within 24 Hours)</SelectItem>
+                <SelectItem value="Medium">Medium (Standard Assessment)</SelectItem>
+                <SelectItem value="Low">Low (Routine Support)</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="riskLevel">Risk Assessment Level</Label>
+            <Select value={riskLevel} onValueChange={setRiskLevel}>
+              <SelectTrigger id="riskLevel">
+                <SelectValue placeholder="Select..." />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="Critical">Critical</SelectItem>
+                <SelectItem value="High">High</SelectItem>
+                <SelectItem value="Moderate">Moderate</SelectItem>
+                <SelectItem value="Low">Low</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
         </div>
       </CardContent>
     </Card>
@@ -757,7 +774,7 @@ export default function NewIntake() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <Label htmlFor="community">Nation / Community</Label>
                     <Input
@@ -776,21 +793,6 @@ export default function NewIntake() {
                       value={originAgency}
                       onChange={(e) => setOriginAgency(e.target.value)}
                     />
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <Label htmlFor="riskLevel">Risk Assessment Level</Label>
-                    <Select value={riskLevel} onValueChange={setRiskLevel}>
-                      <SelectTrigger id="riskLevel">
-                        <SelectValue placeholder="Select..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="Critical">Critical</SelectItem>
-                        <SelectItem value="High">High</SelectItem>
-                        <SelectItem value="Moderate">Moderate</SelectItem>
-                        <SelectItem value="Low">Low</SelectItem>
-                      </SelectContent>
-                    </Select>
                   </div>
                 </div>
 
