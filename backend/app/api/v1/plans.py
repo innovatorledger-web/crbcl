@@ -42,6 +42,11 @@ from app.schemas.plan import (
     PlanVersionCreate,
 )
 from app.services.plan_service import PlanService
+from app.services.workflow_notification_service import (
+    find_approver_user_ids,
+    notify_decision,
+    notify_pending_submission,
+)
 
 router = APIRouter(tags=["Plans & Signatures"])
 
@@ -159,7 +164,21 @@ async def submit_plan(
     """Submit plan for supervisor clinical review."""
     service = PlanService(db)
     plan = await service.submit_plan(current_user, id, payload)
-    detailed = await service.get_plan(current_user, plan.id)
+    plan_id = plan.id
+    approvers = await find_approver_user_ids(db, exclude_user_id=current_user.id)
+    await notify_pending_submission(
+        db,
+        actor_id=current_user.id,
+        item_label=f"Plan '{plan.title}'",
+        entity_type="plan",
+        entity_id=plan_id,
+        approver_ids=approvers,
+        pending_type="PLAN_SUBMITTED_PENDING",
+        approver_type="PLAN_APPROVAL_REQUESTED",
+        priority="NORMAL",
+    )
+    await db.commit()
+    detailed = await service.get_plan(current_user, plan_id)
     return _format_plan_response(service, detailed)
 
 
@@ -173,7 +192,22 @@ async def approve_plan(
     """Supervisor approves plan and seals it into FINALIZED state with canonical SHA-256 hash."""
     service = PlanService(db)
     plan = await service.approve_plan(current_user, id, payload)
-    detailed = await service.get_plan(current_user, plan.id)
+    plan_id = plan.id
+    if getattr(plan, "created_by", None) and plan.created_by != current_user.id:
+        await notify_decision(
+            db,
+            actor_id=current_user.id,
+            recipient_ids=[plan.created_by],
+            item_label=f"Plan '{plan.title}'",
+            decision_verb="approved",
+            entity_type="plan",
+            entity_id=plan_id,
+            notif_type="PLAN_APPROVED",
+            notes=getattr(payload, "comments", None) or getattr(payload, "notes", None),
+            priority="NORMAL",
+        )
+        await db.commit()
+    detailed = await service.get_plan(current_user, plan_id)
     return _format_plan_response(service, detailed)
 
 
@@ -187,7 +221,22 @@ async def return_plan(
     """Supervisor returns plan to worker with actionable revisions."""
     service = PlanService(db)
     plan = await service.return_plan(current_user, id, payload)
-    detailed = await service.get_plan(current_user, plan.id)
+    plan_id = plan.id
+    if getattr(plan, "created_by", None) and plan.created_by != current_user.id:
+        await notify_decision(
+            db,
+            actor_id=current_user.id,
+            recipient_ids=[plan.created_by],
+            item_label=f"Plan '{plan.title}'",
+            decision_verb="returned for revision",
+            entity_type="plan",
+            entity_id=plan_id,
+            notif_type="PLAN_RETURNED",
+            notes=getattr(payload, "reason", None) or getattr(payload, "comments", None),
+            priority="HIGH",
+        )
+        await db.commit()
+    detailed = await service.get_plan(current_user, plan_id)
     return _format_plan_response(service, detailed)
 
 

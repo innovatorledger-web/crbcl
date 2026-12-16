@@ -89,7 +89,7 @@ export const TEAMS = [
   { id: 21, name: "Culture Team", short: "Culture Team", color: "bg-amber-800", responsibilities: "Cultural programming, ceremonies, language preservation, traditional teachings, identity strengthening." },
   { id: 22, name: "Post Majority", short: "Post Majority (Young Adult) Team", color: "bg-indigo-800", responsibilities: "Young adult transition support, independent living skills, aftercare services, life skills for youth aging out of care." },
   { id: 23, name: "Office Coordination & Facilities", short: "Office Coordination & Operations Team", color: "bg-teal-800", responsibilities: "Operational requests, fleet coordination, vehicle reservations, key custody, room booking, and facilities supplies.", directRoute: "/office-coordinator" },
-  { id: 24, name: "Intake / Contact Us", short: "Intake / Contact Us Staff", color: "bg-amber-700", responsibilities: "Community reception, public inquiry triage, intake form updates, visitor coordination, and referral routing.", directRoute: "/intake-contact-us" },
+  { id: 24, name: "Intake / Contact Us", short: "I & C Staff", color: "bg-amber-700", responsibilities: "Community reception, public inquiry triage, intake form updates, visitor coordination, and referral routing.", directRoute: "/intake-contact-us" },
   { id: 25, name: "Policy & Data", short: "Policy & Data Team", color: "bg-purple-800", responsibilities: "Operational governance, agency policy lifecycle, data analytics, and company policy management.", directRoute: "/policy-data" },
 ];
 

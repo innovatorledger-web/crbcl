@@ -12,6 +12,7 @@ import {
 import { api } from "@/api";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
 import crbclEmblem from "@/assets/crbcl-emblem.png";
 import crbclLogo from "@/assets/crbcl-logo.png";
 import crbclLogoDark from "@/assets/crbcl-logo-dark.png";
@@ -199,6 +200,7 @@ export default function Sidebar() {
   const location = useLocation();
   const { user: authUser } = useAuth();
   const { isDark, activeAccent } = useTheme();
+  const { activeTeam, clearTeam } = useTeamWorkspace();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userRoles, setUserRoles] = useState(() => {
@@ -248,12 +250,106 @@ export default function Sidebar() {
     }).catch(() => {});
   }, []);
 
+  const normalizedRoles = (Array.isArray(userRoles) ? userRoles : [userRoles])
+    .map((r) => (typeof r === "string" ? r : (r?.key || r?.name || r?.role || "")))
+    .map((r) => String(r).toLowerCase().trim());
+  const normalizedEmail = String(userEmail || "").toLowerCase().trim();
+  const isItAdmin =
+    userMeta?.isVerified !== false &&
+    (
+      (normalizedEmail === "admin@crbcl.ca" && Boolean(userMeta?.isSystem)) ||
+      normalizedRoles.includes("it_admin") ||
+      normalizedRoles.includes("admin") ||
+      normalizedRoles.includes("administrator") ||
+      normalizedRoles.includes("system administrator")
+    );
+  const isBoardOnly =
+    normalizedRoles.includes("board_member") &&
+    !normalizedRoles.includes("ceo") &&
+    !isItAdmin;
+
+  const baseNavItems = getNavItems(userRoles, userEmail, userPermissions, userMeta);
+  const navByPath = new Map(baseNavItems.map((item) => [item.path, item]));
+
+  const visibleNavItems = React.useMemo(() => {
+    if (!activeTeam || isBoardOnly) {
+      return baseNavItems;
+    }
+
+    const extraTeamRoutes = {
+      [activeTeam.canonicalPath]: {
+        label: `${activeTeam.short} Overview`,
+        icon: LayoutDashboard,
+        path: activeTeam.canonicalPath,
+      },
+      "/post-majority/monthly-reports": {
+        label: "Monthly Reports",
+        icon: FileText,
+        path: "/post-majority/monthly-reports",
+      },
+      "/office-coordinator": {
+        label: "Office Coordinator",
+        icon: Building,
+        path: "/office-coordinator",
+      },
+      "/hr": {
+        label: "HR Workspace",
+        icon: Users,
+        path: "/hr",
+      },
+      "/navigator": {
+        label: "Navigator Workspace",
+        icon: Compass,
+        path: "/navigator",
+      },
+      "/policy-data": {
+        label: "Policy & Data",
+        icon: FileText,
+        path: "/policy-data",
+      },
+      "/communications": {
+        label: "Communications",
+        icon: MessageCircle,
+        path: "/communications",
+      },
+    };
+
+    const items = [];
+    const seen = new Set();
+    const paths = Array.isArray(activeTeam.sidebarPaths) && activeTeam.sidebarPaths.length > 0
+      ? activeTeam.sidebarPaths
+      : [activeTeam.canonicalPath];
+
+    for (const p of paths) {
+      if (!p || seen.has(p)) continue;
+      const item = extraTeamRoutes[p] || navByPath.get(p);
+      if (item) {
+        items.push(item);
+        seen.add(p);
+      }
+    }
+
+    if (items.length === 0 && activeTeam.canonicalPath) {
+      items.push({
+        label: `${activeTeam.short} Overview`,
+        icon: LayoutDashboard,
+        path: activeTeam.canonicalPath,
+      });
+    }
+
+    return items;
+  }, [activeTeam, isBoardOnly, baseNavItems, navByPath]);
+
   const navContent = (
     <div className="flex flex-col h-full">
       {/* Logo */}
       <div className="p-3 border-b border-sidebar-border flex items-center justify-center min-h-[72px]">
         <Link
           to="/"
+          onClick={() => {
+            clearTeam();
+            setMobileOpen(false);
+          }}
           className="group focus:outline-none flex items-center justify-center w-full transition-transform hover:scale-[1.02] duration-200"
           title="Chief Red Bear Children's Lodge"
         >
@@ -283,7 +379,17 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 p-3 space-y-0.5 overflow-y-auto scrollbar-thin">
-        {getNavItems(userRoles, userEmail, userPermissions, userMeta).map((item) => {
+        {activeTeam && !isBoardOnly && !collapsed && (
+          <div className="px-3 pt-1 pb-2">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-sidebar-foreground/60">
+              Active Team
+            </div>
+            <div className="text-xs font-semibold text-sidebar-foreground truncate">
+              {activeTeam.name}
+            </div>
+          </div>
+        )}
+        {visibleNavItems.map((item) => {
           const isActive =
             item.path === "/intake"
               ? location.pathname === "/intake" ||
@@ -294,7 +400,16 @@ export default function Sidebar() {
             <Link
               key={`${item.label}-${item.path}`}
               to={item.path}
-              onClick={() => setMobileOpen(false)}
+              onClick={(e) => {
+                setMobileOpen(false);
+                if (item.path === "/admin") {
+                  e.preventDefault();
+                  clearTeam();
+                  api.auth.handoffStaffToAdminPortal();
+                } else if (item.path === "/teams") {
+                  clearTeam();
+                }
+              }}
               className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all duration-200 group
                 ${isActive 
                   ? "bg-sidebar-primary text-sidebar-primary-foreground shadow-sm" 
@@ -307,6 +422,36 @@ export default function Sidebar() {
             </Link>
           );
         })}
+
+        {activeTeam && !isBoardOnly && (
+          <div className="pt-3 mt-3 border-t border-sidebar-border space-y-0.5">
+            <Link
+              to="/teams"
+              onClick={() => {
+                clearTeam();
+                setMobileOpen(false);
+              }}
+              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-all duration-200 group"
+            >
+              <LayoutGrid className="w-[18px] h-[18px] flex-shrink-0 opacity-70 group-hover:opacity-100" />
+              {!collapsed && <span className="truncate">Switch Team</span>}
+            </Link>
+            {isItAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  clearTeam();
+                  setMobileOpen(false);
+                  api.auth.handoffStaffToAdminPortal();
+                }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-all duration-200 group text-left"
+              >
+                <Shield className="w-[18px] h-[18px] flex-shrink-0 opacity-70 group-hover:opacity-100" />
+                {!collapsed && <span className="truncate">Admin &amp; IT Portal</span>}
+              </button>
+            )}
+          </div>
+        )}
       </nav>
     </div>
   );

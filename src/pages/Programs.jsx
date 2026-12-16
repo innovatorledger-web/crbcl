@@ -8,9 +8,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Progress } from "@/components/ui/progress";
+import { Badge } from "@/components/ui/badge";
 import PageHeader from "@/components/shared/PageHeader";
 import StatusBadge from "@/components/shared/StatusBadge";
 import EmptyState from "@/components/shared/EmptyState";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
 
 const CATEGORIES = ["Youth Services", "Family Support", "Cultural Programming", "Mental Health", "Housing", "Education", "Employment", "Community", "Prevention", "Crisis"];
 
@@ -21,9 +23,16 @@ export default function Programs() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ name: "", category: "Youth Services", status: "Active", description: "", capacity: 0, enrolled_count: 0, location: "", coordinator_name: "", budget: 0, funding_source: "" });
   const [saving, setSaving] = useState(false);
+  const { activeTeamId, activeTeam, filterRecordsForActiveTeam } = useTeamWorkspace();
 
-  const load = async () => { setLoading(true); setPrograms(await api.entities.Program.list("-created_date", 50)); setLoading(false); };
-  useEffect(() => { load(); }, []);
+  const load = async () => {
+    setLoading(true);
+    setPrograms([]);
+    const list = await api.entities.Program.list("-created_date", 50);
+    setPrograms(filterRecordsForActiveTeam(list || [], "program"));
+    setLoading(false);
+  };
+  useEffect(() => { load(); }, [activeTeamId]);
 
   const handleCreate = async (e) => {
     e.preventDefault();
@@ -40,7 +49,16 @@ export default function Programs() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="Programs" subtitle={`${programs.length} programs`} actions={<Button onClick={() => setShowForm(true)}><Plus className="w-4 h-4 mr-2" /> New Program</Button>} />
+      <PageHeader
+        title="Programs"
+        subtitle={activeTeam ? `${programs.length} programs · ${activeTeam.short}` : `${programs.length} programs`}
+        actions={
+          <div className="flex items-center gap-2">
+            {activeTeam && <Badge variant="secondary">{activeTeam.short}</Badge>}
+            <Button onClick={() => setShowForm(true)}><Plus className="w-4 h-4 mr-2" /> New Program</Button>
+          </div>
+        }
+      />
       <div className="relative max-w-md">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
         <Input placeholder="Search programs…" value={search} onChange={e => setSearch(e.target.value)} className="pl-9" />

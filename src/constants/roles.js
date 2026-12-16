@@ -23,7 +23,7 @@ export const ROLES = [
   { key: "resource_director", label: "Resource Director" },
   { key: "resource_supervisor", label: "Resource Supervisor" },
   { key: "resource_worker", label: "Resource Worker" },
-  { key: "front_desk", label: "Intake / Contact Us Staff" },
+  { key: "front_desk", label: "I & C Staff" },
   { key: "board_member", label: "Board Member" },
   { key: "navigator", label: "Navigator / System Navigation Specialist" },
   { key: "office_coordinator", label: "Office Coordinator" },

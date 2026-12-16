@@ -40,6 +40,11 @@ from app.services.intake_approval_service import IntakeApprovalService
 from app.services.intake_decision_service import IntakeDecisionService
 from app.services.referral_history_service import ReferralHistoryService
 from app.services.referral_service import ReferralService
+from app.services.workflow_notification_service import (
+    find_approver_user_ids,
+    notify_decision,
+    notify_pending_submission,
+)
 
 router = APIRouter(prefix="/referrals", tags=["Intake & Referrals"])
 
@@ -476,7 +481,24 @@ async def submit_referral_for_approval(
     # 2. Submit workflow
     approval_service = IntakeApprovalService(db)
     try:
-        await approval_service.submit_for_approval(referral_id, user_id=user.id)
+        referral = await approval_service.submit_for_approval(referral_id, user_id=user.id)
+        approvers = await find_approver_user_ids(
+            db,
+            team_id=referral.assigned_team_id,
+            include_team_members=False,
+            exclude_user_id=user.id,
+        )
+        await notify_pending_submission(
+            db,
+            actor_id=user.id,
+            item_label=f"Intake Referral {referral.referral_number}",
+            entity_type="intake",
+            entity_id=referral.id,
+            approver_ids=approvers,
+            pending_type="INTAKE_SUBMITTED_PENDING",
+            approver_type="INTAKE_APPROVAL_REQUESTED",
+            priority="HIGH" if str(referral.priority or "").lower() in {"high", "crisis", "critical"} else "NORMAL",
+        )
         await db.commit()
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail={"error": {"message": str(e)}}) from e
@@ -495,11 +517,28 @@ async def approve_referral(
     """Supervisor approves referral, triggering automated case and disposition routing."""
     approval_service = IntakeApprovalService(db)
     try:
-        await approval_service.approve_referral(
+        referral = await approval_service.approve_referral(
             referral_id=referral_id,
             supervisor_id=user.id,
             supervisor_notes=payload.supervisor_notes,
             idempotency_key=payload.idempotency_key,
+        )
+        recipient_ids = {
+            getattr(referral, "created_by", None),
+            getattr(referral, "assigned_worker_id", None),
+            getattr(getattr(referral, "decision", None), "submitted_by", None),
+        } - {None, user.id}
+        await notify_decision(
+            db,
+            actor_id=user.id,
+            recipient_ids=recipient_ids,
+            item_label=f"Intake Referral {referral.referral_number}",
+            decision_verb="approved",
+            entity_type="intake",
+            entity_id=referral.id,
+            notif_type="INTAKE_APPROVED",
+            notes=payload.supervisor_notes,
+            priority="NORMAL",
         )
         await db.commit()
     except ValueError as e:
@@ -519,10 +558,27 @@ async def return_referral(
     """Supervisor returns referral to worker with required comments."""
     approval_service = IntakeApprovalService(db)
     try:
-        await approval_service.return_to_worker(
+        referral = await approval_service.return_to_worker(
             referral_id=referral_id,
             supervisor_id=user.id,
             return_reason=payload.return_reason,
+        )
+        recipient_ids = {
+            getattr(referral, "created_by", None),
+            getattr(referral, "assigned_worker_id", None),
+            getattr(getattr(referral, "decision", None), "submitted_by", None),
+        } - {None, user.id}
+        await notify_decision(
+            db,
+            actor_id=user.id,
+            recipient_ids=recipient_ids,
+            item_label=f"Intake Referral {referral.referral_number}",
+            decision_verb="returned for revision",
+            entity_type="intake",
+            entity_id=referral.id,
+            notif_type="INTAKE_RETURNED",
+            notes=payload.return_reason,
+            priority="HIGH",
         )
         await db.commit()
     except ValueError as e:

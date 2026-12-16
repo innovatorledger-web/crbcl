@@ -6,6 +6,7 @@ import { BrowserRouter as Router, Route, Routes, Navigate } from 'react-router-d
 import PageNotFound from '@/pages/PageNotFound';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { TeamWorkspaceProvider } from '@/context/TeamWorkspaceContext';
 import UserNotRegisteredError from '@/components/auth/UserNotRegisteredError';
 import ProtectedRoute from '@/components/auth/ProtectedRoute';
 import AdminProtectedRoute from '@/components/auth/AdminProtectedRoute';
@@ -345,7 +346,9 @@ function App() {
       <ThemeProvider>
         <QueryClientProvider client={queryClientInstance}>
           <Router>
-            <AuthenticatedApp />
+            <TeamWorkspaceProvider>
+              <AuthenticatedApp />
+            </TeamWorkspaceProvider>
           </Router>
           <Toaster />
         </QueryClientProvider>

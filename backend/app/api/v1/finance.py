@@ -31,6 +31,11 @@ from app.schemas.finance import (
 )
 from app.services.finance_service import FinanceService
 from app.services.placement_billing_service import PlacementBillingService
+from app.services.workflow_notification_service import (
+    find_approver_user_ids,
+    notify_decision,
+    notify_pending_submission,
+)
 
 router = APIRouter(prefix="/finance", tags=["Finance & Billing"])
 
@@ -158,7 +163,27 @@ async def submit_service_request(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.FINANCE_REQUEST_SUBMIT)),
 ):
-    return await FinanceService.submit_service_request(db, request_id, current_user.id)
+    req = await FinanceService.submit_service_request(db, request_id, current_user.id)
+    req_id = req.id
+    approvers = await find_approver_user_ids(
+        db,
+        team_id=getattr(req, "team_id", None),
+        include_roles={"supervisor", "director_manager", "program_director", "cfo_executive", "it_admin", "admin", "ceo", "executive_director", "executive_officer"},
+        exclude_user_id=current_user.id,
+    )
+    await notify_pending_submission(
+        db,
+        actor_id=current_user.id,
+        item_label=f"Finance Request {req.request_number} ({req.title})",
+        entity_type="finance_request",
+        entity_id=req_id,
+        approver_ids=approvers,
+        pending_type="FINANCE_REQUEST_PENDING",
+        approver_type="FINANCE_REQUEST_APPROVAL_NEEDED",
+        priority="NORMAL",
+    )
+    await db.commit()
+    return await FinanceRepository.get_service_request_by_id(db, req_id)
 
 
 @router.post(
@@ -172,7 +197,24 @@ async def approve_service_request(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(require_permission(Permissions.FINANCE_REQUEST_APPROVE)),
 ):
-    return await FinanceService.approve_service_request(db, request_id, current_user.id, comments=action.comments)
+    req = await FinanceService.approve_service_request(db, request_id, current_user.id, comments=action.comments)
+    req_id = req.id
+    if getattr(req, "requestor_id", None) and req.requestor_id != current_user.id:
+        await notify_decision(
+            db,
+            actor_id=current_user.id,
+            recipient_ids=[req.requestor_id],
+            item_label=f"Finance Request {req.request_number} ({req.title})",
+            decision_verb="approved",
+            entity_type="finance_request",
+            entity_id=req_id,
+            notif_type="FINANCE_REQUEST_APPROVED",
+            notes=action.comments,
+            priority="NORMAL",
+        )
+        await db.commit()
+        return await FinanceRepository.get_service_request_by_id(db, req_id)
+    return req
 
 
 @router.post(
@@ -187,7 +229,24 @@ async def return_service_request(
     current_user: User = Depends(require_permission(Permissions.FINANCE_REQUEST_RETURN)),
 ):
     reason = action.reason or action.comments or ""
-    return await FinanceService.return_service_request(db, request_id, current_user.id, reason=reason)
+    req = await FinanceService.return_service_request(db, request_id, current_user.id, reason=reason)
+    req_id = req.id
+    if getattr(req, "requestor_id", None) and req.requestor_id != current_user.id:
+        await notify_decision(
+            db,
+            actor_id=current_user.id,
+            recipient_ids=[req.requestor_id],
+            item_label=f"Finance Request {req.request_number} ({req.title})",
+            decision_verb="returned for revision",
+            entity_type="finance_request",
+            entity_id=req_id,
+            notif_type="FINANCE_REQUEST_RETURNED",
+            notes=reason,
+            priority="HIGH",
+        )
+        await db.commit()
+        return await FinanceRepository.get_service_request_by_id(db, req_id)
+    return req
 
 
 @router.post(
@@ -202,7 +261,24 @@ async def deny_service_request(
     current_user: User = Depends(require_permission(Permissions.FINANCE_REQUEST_DENY)),
 ):
     reason = action.reason or action.comments or ""
-    return await FinanceService.deny_service_request(db, request_id, current_user.id, reason=reason)
+    req = await FinanceService.deny_service_request(db, request_id, current_user.id, reason=reason)
+    req_id = req.id
+    if getattr(req, "requestor_id", None) and req.requestor_id != current_user.id:
+        await notify_decision(
+            db,
+            actor_id=current_user.id,
+            recipient_ids=[req.requestor_id],
+            item_label=f"Finance Request {req.request_number} ({req.title})",
+            decision_verb="denied",
+            entity_type="finance_request",
+            entity_id=req_id,
+            notif_type="FINANCE_REQUEST_DENIED",
+            notes=reason,
+            priority="HIGH",
+        )
+        await db.commit()
+        return await FinanceRepository.get_service_request_by_id(db, req_id)
+    return req
 
 
 # ── 4. Placement Billing Rates ──────────────────────────────

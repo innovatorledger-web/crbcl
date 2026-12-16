@@ -23,6 +23,7 @@ import {
 import { clientsApi } from "@/api/clients";
 import { api } from "@/api";
 import { useToast } from "@/components/ui/use-toast";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
 
 const SUPERVISOR_UPWARD_ROLES = [
   "supervisor",
@@ -91,19 +92,21 @@ export default function Clients() {
     }
   });
 
+  const { activeTeamId, activeTeam, activeBackendTeam, filterRecordsForActiveTeam } = useTeamWorkspace();
+
   const loadClients = async (tab = activeTab) => {
     try {
       setLoading(true);
       const isTrash = tab === "TRASH";
+      const teamUuid = activeBackendTeam?.id || null;
       const [res, countRes] = await Promise.all([
-        clientsApi.listFiltered(isTrash ? null : (tab === "ALL" ? null : tab), 100, 0, isTrash),
-        clientsApi.getCounts(),
+        clientsApi.listFiltered(isTrash ? null : (tab === "ALL" ? null : tab), 100, 0, isTrash, teamUuid),
+        teamUuid || activeTeam ? Promise.resolve(null) : clientsApi.getCounts(),
       ]);
-      const items = Array.isArray(res) ? res : res?.items || [];
+      const rawItems = Array.isArray(res) ? res : res?.items || [];
+      const items = teamUuid ? rawItems : filterRecordsForActiveTeam(rawItems, "client");
       setClients(items);
-      if (countRes) {
-        setServerCounts(countRes);
-      }
+      setServerCounts(countRes || {});
     } catch (err) {
       console.error("Failed to load clients:", err);
       toast({
@@ -192,6 +195,8 @@ export default function Clients() {
   };
 
   useEffect(() => {
+    setClients([]);
+    setServerCounts({});
     loadClients(activeTab);
     api?.auth?.me?.().then(u => {
       if (u) {
@@ -200,7 +205,7 @@ export default function Clients() {
         setCanDelete(allowed);
       }
     }).catch(() => {});
-  }, []);
+  }, [activeTeamId, activeBackendTeam?.id]);
 
   const counts = useMemo(() => {
     return {
@@ -324,6 +329,7 @@ export default function Clients() {
         subtitle="Canonical human identity records and service delivery context for CRBCL children, youth, and families"
         actions={
           <div className="flex items-center gap-2">
+            {activeTeam && <Badge variant="secondary">{activeTeam.short}</Badge>}
             <Button
               onClick={() => setIsAddModalOpen(true)}
               className="shadow-sm font-medium"

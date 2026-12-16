@@ -43,6 +43,11 @@ from app.services.duplicate_service import DuplicateService
 from app.services.file_security import generate_signed_file_url
 from app.services.merge_service import MergeService
 from app.services.person_service import PersonService
+from app.services.workflow_notification_service import (
+    find_approver_user_ids,
+    notify_decision,
+    notify_pending_submission,
+)
 from app.workflows.timeline import TimelineEventType, TimelineService
 
 router = APIRouter(prefix="/clients", tags=["Clients"])
@@ -550,6 +555,19 @@ async def submit_existing_person(
             created_by=user.id,
         )
 
+        approvers = await find_approver_user_ids(db, exclude_user_id=user.id)
+        await notify_pending_submission(
+            db,
+            actor_id=user.id,
+            item_label=f"Client Proposal ({person.first_name} {person.last_name})",
+            entity_type="client",
+            entity_id=target_client.id,
+            approver_ids=approvers,
+            pending_type="CLIENT_SUBMITTED_PENDING",
+            approver_type="CLIENT_APPROVAL_REQUESTED",
+            priority="NORMAL",
+        )
+
     await db.commit()
     return _populate_client_response(target_client, person=person, submitter=user, decider=user if has_approve_perm else None)
 
@@ -692,6 +710,19 @@ async def submit_new_person_and_client(
             entity_id=target_client.id,
             client_id=target_client.id,
             created_by=user.id,
+        )
+
+        approvers = await find_approver_user_ids(db, exclude_user_id=user.id)
+        await notify_pending_submission(
+            db,
+            actor_id=user.id,
+            item_label=f"Client Proposal ({person.first_name} {person.last_name})",
+            entity_type="client",
+            entity_id=target_client.id,
+            approver_ids=approvers,
+            pending_type="CLIENT_SUBMITTED_PENDING",
+            approver_type="CLIENT_APPROVAL_REQUESTED",
+            priority="NORMAL",
         )
 
     await db.commit()
@@ -880,6 +911,21 @@ async def approve_client(
         created_by=user.id,
     )
 
+    recipient_ids = {getattr(client, "submitted_by", None), getattr(client, "created_by", None)} - {None, user.id}
+    if recipient_ids:
+        await notify_decision(
+            db,
+            actor_id=user.id,
+            recipient_ids=recipient_ids,
+            item_label=f"Client Proposal ({client.first_name} {client.last_name})",
+            decision_verb="approved",
+            entity_type="client",
+            entity_id=client.id,
+            notif_type="CLIENT_APPROVED",
+            notes=dec_payload.notes or dec_payload.reason,
+            priority="NORMAL",
+        )
+
     await db.commit()
     return _populate_client_response(client, decider=user)
 
@@ -964,6 +1010,21 @@ async def return_client(
         created_by=user.id,
     )
 
+    recipient_ids = {getattr(client, "submitted_by", None), getattr(client, "created_by", None)} - {None, user.id}
+    if recipient_ids:
+        await notify_decision(
+            db,
+            actor_id=user.id,
+            recipient_ids=recipient_ids,
+            item_label=f"Client Proposal ({client.first_name} {client.last_name})",
+            decision_verb="returned for revision",
+            entity_type="client",
+            entity_id=client.id,
+            notif_type="CLIENT_RETURNED",
+            notes=reason.strip(),
+            priority="HIGH",
+        )
+
     await db.commit()
     return _populate_client_response(client, decider=user)
 
@@ -1047,6 +1108,21 @@ async def decline_client(
         client_id=client.id,
         created_by=user.id,
     )
+
+    recipient_ids = {getattr(client, "submitted_by", None), getattr(client, "created_by", None)} - {None, user.id}
+    if recipient_ids:
+        await notify_decision(
+            db,
+            actor_id=user.id,
+            recipient_ids=recipient_ids,
+            item_label=f"Client Proposal ({client.first_name} {client.last_name})",
+            decision_verb="declined",
+            entity_type="client",
+            entity_id=client.id,
+            notif_type="CLIENT_DECLINED",
+            notes=reason.strip(),
+            priority="HIGH",
+        )
 
     await db.commit()
     return _populate_client_response(client, decider=user)

@@ -110,8 +110,8 @@ CANONICAL_ROLES: tuple[dict[str, object], ...] = (
     },
     {
         "key": "front_desk",
-        "name": "Intake / Contact Us Staff",
-        "label": "Intake / Contact Us Staff",
+        "name": "I & C Staff",
+        "label": "I & C Staff",
         "description": "Reception, public CRBCL intake triage, form updates, community inquiry processing, and referral routing.",
         "is_system": True,
     },

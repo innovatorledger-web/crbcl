@@ -64,15 +64,40 @@ export default function FrontDeskDashboard() {
   const location = useLocation();
   const { user } = useAuth();
   const roles = Array.isArray(user?.roles) ? user.roles : (user?.role ? [user.role] : []);
+  const normalizedRoles = roles.map((r) =>
+    String(typeof r === "string" ? r : (r?.key || r?.name || r?.role || "")).toLowerCase().trim()
+  );
+  const permsSet = new Set(
+    (Array.isArray(user?.permissions) ? user.permissions : []).map((p) => String(p).toLowerCase().trim())
+  );
   const isItAdmin =
     user?.is_verified !== false &&
     (
       user?.role === "admin" ||
-      roles.includes("it_admin") ||
-      roles.includes("admin") ||
-      roles.includes("system administrator") ||
+      normalizedRoles.includes("it_admin") ||
+      normalizedRoles.includes("admin") ||
+      normalizedRoles.includes("system administrator") ||
       (user?.email === "admin@crbcl.ca" && Boolean(user?.is_system))
     );
+  const canApproveRouted =
+    isItAdmin ||
+    normalizedRoles.some((r) =>
+      [
+        "supervisor",
+        "navigator_supervisor",
+        "resource_supervisor",
+        "director_manager",
+        "program_director",
+        "cultural_director",
+        "resource_director",
+        "executive_director",
+        "ceo",
+        "executive_officer",
+        "executive_assistant",
+      ].includes(r)
+    ) ||
+    permsSet.has("intake.approve") ||
+    permsSet.has("public_intake.note");
 
   const [stats, setStats] = useState({
     received_count: 0,
@@ -191,6 +216,14 @@ export default function FrontDeskDashboard() {
     fetchSubmissions();
   }, [activeTab]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(location.search || "");
+    const deepId = params.get("submissionId");
+    if (deepId) {
+      handleOpenDetail({ id: deepId });
+    }
+  }, [location.search]);
+
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     fetchSubmissions();
@@ -299,6 +332,29 @@ export default function FrontDeskDashboard() {
       toast({
         title: "Routing Failed",
         description: err.message || "Could not route submission.",
+        variant: "destructive",
+      });
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  const handleDepartmentDecision = async (sub, action) => {
+    if (!sub?.id) return;
+    setActionLoading(true);
+    try {
+      await api.frontDesk.departmentAction(sub.id, { action, notes: null });
+      toast({
+        title: action === "ACCEPTED" ? "Submission Accepted" : "Submission Returned",
+        description: `${sub.submission_number} ${action === "ACCEPTED" ? "accepted" : "returned"}.`,
+      });
+      setDetailModalOpen(false);
+      fetchStats();
+      fetchSubmissions();
+    } catch (err) {
+      toast({
+        title: "Action Failed",
+        description: err.message || "Could not update submission.",
         variant: "destructive",
       });
     } finally {
@@ -451,7 +507,7 @@ export default function FrontDeskDashboard() {
           <div className="space-y-2">
             <h2 className="text-xl font-bold text-foreground">Intake / Contact Us Access Denied</h2>
             <p className="text-sm text-muted-foreground max-w-md mx-auto">
-              Public triage submissions, community inquiries, and walk-in queues are strictly restricted to authorized Intake / Contact Us Staff.
+              Public triage submissions, community inquiries, and walk-in queues are strictly restricted to authorized I & C Staff.
             </p>
           </div>
           <Button variant="outline" onClick={() => window.location.href = "/"} className="mt-4">
@@ -476,7 +532,7 @@ export default function FrontDeskDashboard() {
                 Intake / Contact Us
               </h1>
               <p className="text-sm text-muted-foreground">
-                Intake / Contact Us Staff triage, form updates, and departmental routing.
+                I & C Staff triage, form updates, and departmental routing.
               </p>
             </div>
           </div>
@@ -729,6 +785,27 @@ export default function FrontDeskDashboard() {
                       >
                         Route
                       </Button>
+                      {canApproveRouted && ["ROUTED", "DEPARTMENT_REVIEW"].includes(sub.status) && (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() => handleDepartmentDecision(sub, "ACCEPTED")}
+                            disabled={actionLoading}
+                            className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
+                          >
+                            Accept
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => handleDepartmentDecision(sub, "RETURNED_TO_FRONT_DESK")}
+                            disabled={actionLoading}
+                            className="h-8 text-xs"
+                          >
+                            Return
+                          </Button>
+                        </>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -1135,6 +1212,26 @@ export default function FrontDeskDashboard() {
                   </Button>
                 </div>
                 <div className="flex gap-2">
+                  {canApproveRouted && ["ROUTED", "DEPARTMENT_REVIEW"].includes(selectedSubmission.status) && (
+                    <>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={actionLoading}
+                        onClick={() => handleDepartmentDecision(selectedSubmission, "RETURNED_TO_FRONT_DESK")}
+                      >
+                        Return
+                      </Button>
+                      <Button
+                        size="sm"
+                        className="bg-emerald-600 hover:bg-emerald-700 text-white"
+                        disabled={actionLoading}
+                        onClick={() => handleDepartmentDecision(selectedSubmission, "ACCEPTED")}
+                      >
+                        Accept
+                      </Button>
+                    </>
+                  )}
                   <Button
                     size="sm"
                     className="bg-primary text-primary-foreground"
@@ -1161,7 +1258,7 @@ export default function FrontDeskDashboard() {
               Route to Receiving Department
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Intake / Contact Us Staff assigns destination department. The receiving department determines downstream action.
+              I & C Staff assigns destination department. The receiving department determines downstream action.
             </DialogDescription>
           </DialogHeader>
 
@@ -1548,7 +1645,7 @@ export default function FrontDeskDashboard() {
             )}
 
             <div className="space-y-1.5 pt-2 border-t">
-              <Label className="text-xs font-semibold">Intake / Contact Us Staff Notes</Label>
+              <Label className="text-xs font-semibold">I &amp; C Staff Notes</Label>
               <textarea
                 rows={2}
                 value={updateGenericForm.front_desk_notes}

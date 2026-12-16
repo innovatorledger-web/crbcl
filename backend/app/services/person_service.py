@@ -150,7 +150,7 @@ class PersonService:
         if "front_desk" in user_roles and not any(r in user_roles for r in ["executive_director", "ceo", "caseworker", "supervisor"]):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail={"error": {"code": "ROLE_ACCESS_DENIED", "message": f"Front desk staff cannot {action_label} Person records."}},
+                detail={"error": {"code": "ROLE_ACCESS_DENIED", "message": f"I & C Staff cannot {action_label} Person records."}},
             )
         return user_roles
 

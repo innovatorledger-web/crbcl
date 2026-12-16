@@ -176,10 +176,11 @@ export const clientsApi = {
       return data;
     }),
 
-  listFiltered: (approvalStatus = null, limit = 100, offset = 0, trash = false) => {
+  listFiltered: (approvalStatus = null, limit = 100, offset = 0, trash = false, teamId = null) => {
     const q = new URLSearchParams();
     if (approvalStatus && approvalStatus !== 'ALL') q.set('approval_status', approvalStatus);
     if (trash) q.set('trash', 'true');
+    if (teamId) q.set('team_id', teamId);
     q.set('limit', limit);
     q.set('offset', offset);
     return api.fetch(`/api/v1/clients?${q.toString()}`).then(res => res.json());

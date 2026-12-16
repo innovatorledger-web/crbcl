@@ -12,7 +12,7 @@ from app.core.database import get_db
 from app.models.front_desk import FrontDeskSubmission
 from app.models.user import User
 from app.permissions.constants import Permissions
-from app.permissions.dependencies import require_permission
+from app.permissions.dependencies import require_any_permission, require_permission
 from app.schemas.common import PaginatedResponse, PaginationMeta
 from app.schemas.front_desk import (
     ConversionLinkResponse,
@@ -214,18 +214,30 @@ async def list_submissions(
 @router.get("/department-queue", response_model=PaginatedResponse[FrontDeskSubmissionResponse], dependencies=[Depends(verify_front_desk_enabled)])
 async def list_department_queue(
     department: str | None = Query(default=None),
+    team_code: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=100),
-    user: User = Depends(require_permission(Permissions.PUBLIC_INTAKE_READ)),
+    user: User = Depends(
+        require_any_permission(
+            Permissions.PUBLIC_INTAKE_READ,
+            Permissions.CASE_READ,
+            Permissions.INTAKE_READ,
+            Permissions.CLIENT_READ,
+            Permissions.ADMIN_CONFIGURATION_MANAGE,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """Receiving department queue for authorized staff."""
-    target_department = department or user.department
+    target_department = department or (None if team_code else user.department)
+    default_statuses = None if status_filter else ["ROUTED", "DEPARTMENT_REVIEW", "ACCEPTED", "RETURNED_TO_FRONT_DESK"]
     service = FrontDeskService(db)
     items, total = await service.list_submissions(
         status_filter=status_filter,
         department_filter=target_department,
+        team_code=team_code,
+        statuses=default_statuses,
         offset=offset,
         limit=limit,
     )
@@ -325,7 +337,15 @@ async def route_submission(
 async def department_action(
     submission_id: uuid.UUID,
     payload: DepartmentActionRequest,
-    user: User = Depends(require_permission(Permissions.PUBLIC_INTAKE_NOTE)),
+    user: User = Depends(
+        require_any_permission(
+            Permissions.PUBLIC_INTAKE_NOTE,
+            Permissions.PUBLIC_INTAKE_ROUTE,
+            Permissions.PUBLIC_INTAKE_TRIAGE,
+            Permissions.INTAKE_APPROVE,
+            Permissions.CASE_READ,
+        )
+    ),
     db: AsyncSession = Depends(get_db),
 ):
     """Receiving department staff reviews, accepts, returns to Front Desk, or marks duplicate/out of scope."""

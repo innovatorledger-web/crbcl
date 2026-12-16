@@ -32,7 +32,7 @@ async def test_public_crbcl_intake_submit_and_staff_update(
     perm_rows = (
         await db_session.execute(select(Permission).where(Permission.key.in_(needed_keys)))
     ).scalars().all()
-    fd_role = Role(key="front_desk", name="Intake / Contact Us Staff", is_system=True)
+    fd_role = Role(key="front_desk", name="I & C Staff", is_system=True)
     db_session.add(fd_role)
     await db_session.flush()
     for perm in perm_rows:
@@ -138,4 +138,4 @@ async def test_public_crbcl_intake_submit_and_staff_update(
     assert updated["urgency"] == "Medium"
     assert "Updated support details confirmed by phone." in updated["details"]
     assert updated["front_desk_notes"] == "Called family and updated phone."
-    assert any("updated by Intake / Contact Us staff" in (h.get("reason_note") or "") for h in updated["routing_history"])
+    assert any("updated by I & C Staff" in (h.get("reason_note") or "") for h in updated["routing_history"])

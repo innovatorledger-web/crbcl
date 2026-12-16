@@ -43,6 +43,7 @@ from app.schemas.user import (
 from app.services.invitation_service import InvitationService
 from app.services.notification_service import NotificationService
 from app.services.user_export_service import generate_user_excel_export
+from app.services.workflow_notification_service import format_actor_name_and_role, notify_decision
 
 router = APIRouter(prefix="/users", tags=["Users"])
 
@@ -501,15 +502,25 @@ async def save_my_signature(
         db.add(pref)
 
     if not auto_approved:
+        _, _, actor_label = await format_actor_name_and_role(db, current_user.id)
         reviewers = await _find_signature_reviewers(db, exclude_user_id=current_user.id)
         notif_service = NotificationService(db)
         method_label = "uploaded" if payload.method == "UPLOAD" else "drawn"
+        await notif_service.notify_user(
+            recipient_id=current_user.id,
+            event_type="SIGNATURE_APPROVAL_PENDING",
+            title="Signature Sent — Pending Approval",
+            message=f"Your {method_label} profile signature has been sent and is pending administrator approval.",
+            related_entity_type="user_signature",
+            related_entity_id=current_user.id,
+            priority="NORMAL",
+        )
         for admin_user in reviewers:
             await notif_service.notify_user(
                 recipient_id=admin_user.id,
                 event_type="SIGNATURE_APPROVAL_REQUEST",
                 title=f"Signature Approval Required: {actor_name}",
-                message=f"{actor_name} ({current_user.email}) submitted a {method_label} profile signature awaiting your preview and approval.",
+                message=f"{actor_label} submitted a {method_label} profile signature awaiting your preview and approval.",
                 related_entity_type="user_signature",
                 related_entity_id=current_user.id,
                 priority="HIGH",
@@ -781,6 +792,18 @@ async def approve_user(
         ip_address=request.client.host if request.client else None,
     )
 
+    await notify_decision(
+        db,
+        actor_id=user.id,
+        recipient_ids=[target_user.id],
+        item_label=f"Account Role Assignment ({role_obj.name})",
+        decision_verb="approved",
+        entity_type="user",
+        entity_id=target_user.id,
+        notif_type="USER_APPROVED",
+        priority="NORMAL",
+    )
+
     await db.commit()
     db.expire_all()
     refreshed = await repo.get_with_roles_and_teams(user_id)
@@ -812,7 +835,7 @@ async def approve_user_signature(
         )
 
     now_iso = datetime.now(UTC).isoformat()
-    reviewer_name = current_user.full_name or current_user.display_name or current_user.email
+    reviewer_name, _, reviewer_label = await format_actor_name_and_role(db, current_user.id)
     updated = {
         **data,
         "status": "APPROVED",
@@ -820,7 +843,7 @@ async def approve_user_signature(
         "decline_reason": None,
         "reviewed_at": now_iso,
         "reviewed_by_id": str(current_user.id),
-        "reviewed_by_name": reviewer_name,
+        "reviewed_by_name": reviewer_label,
     }
     pref.value = json.dumps(updated)
 
@@ -829,7 +852,7 @@ async def approve_user_signature(
         recipient_id=target_user.id,
         event_type="SIGNATURE_APPROVED",
         title="Your Saved Signature Was Approved",
-        message=f"Your profile signature was approved by {reviewer_name}. You can now click 'Use My Saved Signature' wherever your signature is required.",
+        message=f"Your profile signature was approved by {reviewer_label}. You can now click 'Use My Saved Signature' wherever your signature is required.",
         related_entity_type="user_signature",
         related_entity_id=target_user.id,
         priority="NORMAL",
@@ -890,7 +913,7 @@ async def decline_user_signature(
         )
 
     now_iso = datetime.now(UTC).isoformat()
-    reviewer_name = current_user.full_name or current_user.display_name or current_user.email
+    reviewer_name, _, reviewer_label = await format_actor_name_and_role(db, current_user.id)
     clean_reason = payload.reason.strip() if payload and payload.reason else None
     updated = {
         **data,
@@ -899,7 +922,7 @@ async def decline_user_signature(
         "decline_reason": clean_reason,
         "reviewed_at": now_iso,
         "reviewed_by_id": str(current_user.id),
-        "reviewed_by_name": reviewer_name,
+        "reviewed_by_name": reviewer_label,
     }
     pref.value = json.dumps(updated)
 
@@ -909,7 +932,7 @@ async def decline_user_signature(
         recipient_id=target_user.id,
         event_type="SIGNATURE_DECLINED",
         title="Your Saved Signature Was Declined",
-        message=f"Your profile signature was declined by {reviewer_name}.{reason_suffix}",
+        message=f"Your profile signature was declined by {reviewer_label}.{reason_suffix}",
         related_entity_type="user_signature",
         related_entity_id=target_user.id,
         priority="HIGH",

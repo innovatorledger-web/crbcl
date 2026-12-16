@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api } from "@/api";
+import { useAuth } from "@/context/AuthContext";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { 
@@ -265,6 +266,7 @@ const ALL_STAFF_DASHBOARDS = [
 ];
 
 export default function AdminDashboard() {
+  const { user: authUser } = useAuth();
   const [searchParams] = useSearchParams();
   const validTabs = ["pending", "all", "system", "staff_dashboards", "control_centre"];
   const initialTab = validTabs.includes(searchParams.get("tab")) ? searchParams.get("tab") : "all";
@@ -326,25 +328,25 @@ export default function AdminDashboard() {
       localUser = api.auth.getStoredUser();
     } catch {}
 
-    // Verify stored session immediately to avoid reload/flash
-    if (checkAdminAccess(localUser)) {
+    // Verify stored or context session immediately to avoid reload/flash
+    if (checkAdminAccess(authUser) || checkAdminAccess(localUser)) {
       setIsAuthorized(true);
     }
 
     api.auth.me().then((u) => {
-      if (checkAdminAccess(u)) {
+      if (checkAdminAccess(u) || checkAdminAccess(authUser)) {
         setIsAuthorized(true);
       } else {
         setIsAuthorized(false);
       }
     }).catch(() => {
-      if (checkAdminAccess(localUser)) {
+      if (checkAdminAccess(authUser) || checkAdminAccess(localUser)) {
         setIsAuthorized(true);
       } else {
         setIsAuthorized(false);
       }
     });
-  }, []);
+  }, [authUser]);
 
   const loadUsers = useCallback(async () => {
     setLoading(true);

@@ -11,6 +11,7 @@ import StatusBadge from "@/components/shared/StatusBadge";
 import EmptyState from "@/components/shared/EmptyState";
 import CaseFormDialog from "@/components/cases/CaseFormDialog";
 import ImportExport from "@/components/shared/ImportExport";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
 
 const CASE_EXPORT_FIELDS = [
   "case_number",
@@ -49,12 +50,17 @@ export default function Cases() {
   const [stageFilter, setStageFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
   const [showForm, setShowForm] = useState(false);
+  const { activeTeamId, activeTeam, activeBackendTeam, filterRecordsForActiveTeam } = useTeamWorkspace();
 
   const loadCases = async () => {
     setLoading(true);
     try {
-      const data = await casesApi.list({ sort: "-created_date", limit: 100 });
-      setCases(data || []);
+      const data = await casesApi.list({
+        sort: "-created_date",
+        limit: 100,
+        assigned_team_id: activeBackendTeam?.id || undefined,
+      });
+      setCases(filterRecordsForActiveTeam(data || [], "case"));
     } catch (e) {
       console.error("Error loading cases:", e);
       setCases([]);
@@ -64,8 +70,9 @@ export default function Cases() {
   };
 
   useEffect(() => {
+    setCases([]);
     loadCases();
-  }, []);
+  }, [activeTeamId, activeBackendTeam?.id]);
 
   const handleCreate = async (form) => {
     try {
@@ -111,9 +118,10 @@ export default function Cases() {
     <div className="space-y-6">
       <PageHeader
         title="Case Management"
-        subtitle={`${cases.length} total cases recorded`}
+        subtitle={activeTeam ? `${cases.length} cases · ${activeTeam.short}` : `${cases.length} total cases recorded`}
         actions={
           <div className="flex items-center gap-2">
+            {activeTeam && <Badge variant="secondary">{activeTeam.short}</Badge>}
             <ImportExport
               data={filtered}
               filename="cases"

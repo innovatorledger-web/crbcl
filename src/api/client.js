@@ -457,6 +457,34 @@ class AuthService {
     }
   }
 
+  handoffStaffToAdminPortal() {
+    if (typeof localStorage !== 'undefined' && typeof sessionStorage !== 'undefined') {
+      const tabUser = StorageManager.get(TAB_STAFF_USER_KEY) || (() => {
+        try {
+          const raw = sessionStorage.getItem(TAB_STAFF_USER_KEY);
+          return raw ? JSON.parse(raw) : null;
+        } catch {
+          return null;
+        }
+      })();
+      if (isItAdminAccount(tabUser)) {
+        const tabToken = sessionStorage.getItem(TAB_STAFF_TOKEN_KEY);
+        const tabRefresh = sessionStorage.getItem(TAB_STAFF_REFRESH_KEY);
+        const tabUserStr = sessionStorage.getItem(TAB_STAFF_USER_KEY);
+        if (tabToken) localStorage.setItem(ADMIN_TOKEN_KEY, tabToken);
+        if (tabRefresh) localStorage.setItem(ADMIN_REFRESH_KEY, tabRefresh);
+        if (tabUserStr) localStorage.setItem(ADMIN_USER_KEY, tabUserStr);
+      }
+      sessionStorage.removeItem(TAB_STAFF_TOKEN_KEY);
+      sessionStorage.removeItem(TAB_STAFF_REFRESH_KEY);
+      sessionStorage.removeItem(TAB_STAFF_USER_KEY);
+      sessionStorage.removeItem('crbcl_active_team_id');
+    }
+    if (typeof window !== 'undefined') {
+      window.location.href = '/admin';
+    }
+  }
+
   ensurePortalIsolation() {
     if (typeof localStorage === 'undefined') return;
     try {
@@ -490,7 +518,17 @@ class AuthService {
     const store = this._getBackingStorage(activeKeys);
     if (!store) return null;
     try {
-      const raw = store.getItem(activeKeys.userKey);
+      let raw = store.getItem(activeKeys.userKey);
+      if (!raw && activeKeys.scope === 'admin' && typeof sessionStorage !== 'undefined') {
+        const tabRaw = sessionStorage.getItem(TAB_STAFF_USER_KEY);
+        if (tabRaw) {
+          const parsedTab = JSON.parse(tabRaw);
+          if (isItAdminAccount(parsedTab)) {
+            store.setItem(ADMIN_USER_KEY, tabRaw);
+            raw = tabRaw;
+          }
+        }
+      }
       return raw ? JSON.parse(raw) : null;
     } catch {
       return null;
@@ -503,7 +541,11 @@ class AuthService {
     if (!store) return;
     try {
       if (user) {
-        store.setItem(activeKeys.userKey, JSON.stringify(user));
+        const serialized = JSON.stringify(user);
+        store.setItem(activeKeys.userKey, serialized);
+        if (activeKeys.scope === 'tab_staff' && isItAdminAccount(user) && typeof localStorage !== 'undefined') {
+          localStorage.setItem(ADMIN_USER_KEY, serialized);
+        }
       } else {
         store.removeItem(activeKeys.userKey);
       }
@@ -514,7 +556,24 @@ class AuthService {
     this.ensurePortalIsolation();
     const activeKeys = this.getActiveKeys(pathname);
     const store = this._getBackingStorage(activeKeys);
-    return (store ? store.getItem(activeKeys.tokenKey) : null) || config.token || null;
+    let token = store ? store.getItem(activeKeys.tokenKey) : null;
+    if (!token && activeKeys.scope === 'admin' && typeof sessionStorage !== 'undefined') {
+      const tabToken = sessionStorage.getItem(TAB_STAFF_TOKEN_KEY);
+      const tabRefresh = sessionStorage.getItem(TAB_STAFF_REFRESH_KEY);
+      const tabUserRaw = sessionStorage.getItem(TAB_STAFF_USER_KEY);
+      try {
+        const tabUser = tabUserRaw ? JSON.parse(tabUserRaw) : null;
+        if (tabToken && isItAdminAccount(tabUser)) {
+          if (typeof localStorage !== 'undefined') {
+            localStorage.setItem(ADMIN_TOKEN_KEY, tabToken);
+            if (tabRefresh) localStorage.setItem(ADMIN_REFRESH_KEY, tabRefresh);
+            if (tabUserRaw) localStorage.setItem(ADMIN_USER_KEY, tabUserRaw);
+          }
+          token = tabToken;
+        }
+      } catch {}
+    }
+    return token || config.token || null;
   }
 
   setToken(token, pathname) {
@@ -911,6 +970,12 @@ class AuthService {
           if (data.refresh_token && store) {
             store.setItem(activeKeys.refreshKey, data.refresh_token);
           }
+          if (activeKeys.scope === 'tab_staff' && typeof localStorage !== 'undefined') {
+            localStorage.setItem(ADMIN_TOKEN_KEY, data.access_token);
+            if (data.refresh_token) {
+              localStorage.setItem(ADMIN_REFRESH_KEY, data.refresh_token);
+            }
+          }
           return data.access_token;
         }
       }
@@ -1015,6 +1080,7 @@ export class ApiClient {
       getDepartmentQueue: (params = {}) => {
         const q = new URLSearchParams();
         if (params.department) q.set('department', params.department);
+        if (params.team_code) q.set('team_code', params.team_code);
         if (params.status && params.status !== 'ALL') q.set('status', params.status);
         if (params.offset !== undefined) q.set('offset', params.offset);
         if (params.limit !== undefined) q.set('limit', params.limit);

@@ -14,6 +14,23 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { FileText } from "lucide-react";
 import { TEAMS, TEAM_CANONICAL_PATHS, PATH_TO_TEAM_ID } from "./Teams";
+import { useTeamWorkspace } from "@/context/TeamWorkspaceContext";
+import { casesApi } from "@/api/cases";
+import { clientsApi } from "@/api/clients";
+import TeamRoutedIntakesSection from "@/components/teams/TeamRoutedIntakesSection";
+
+const EMPTY_TEAM_DATA = {
+  cases: [],
+  clients: [],
+  families: [],
+  programs: [],
+  funding: [],
+  donations: [],
+  employees: [],
+  incidents: [],
+  appointments: [],
+  documents: [],
+};
 
 const CHART_COLORS = ["hsl(4,60%,38%)", "hsl(36,70%,52%)", "hsl(152,45%,35%)", "hsl(220,50%,45%)", "hsl(280,45%,45%)"];
 
@@ -52,7 +69,7 @@ const TEAM_FOCUS = {
   21: { programs: true, appointments: true, clients: true, label: "Cultural programming & language preservation" },
   22: { cases: true, clients: true, programs: true, appointments: true, label: "Young adult transition & aftercare" },
   23: { operations: true, label: "Office Coordination & Facilities Operations" },
-  24: { front_desk: true, label: "Intake / Contact Us Staff" },
+  24: { front_desk: true, label: "I & C Staff" },
   25: { cases: true, documents: true, label: "Policy governance, data quality & compliance" },
 };
 
@@ -63,10 +80,11 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
 
   const team = TEAMS.find(t => t.id === teamId);
   const focus = TEAM_FOCUS[teamId] || {};
+  const { activeTeam, activeBackendTeam, setActiveTeam, filterRecordsForActiveTeam } = useTeamWorkspace();
 
   const getStoredUser = () => api.auth.getStoredUser();
 
-  const [data, setData] = useState({ cases: [], clients: [], families: [], programs: [], funding: [], donations: [], employees: [], incidents: [], appointments: [], documents: [] });
+  const [data, setData] = useState(EMPTY_TEAM_DATA);
   const [loading, setLoading] = useState(true);
   const [currentUser, setCurrentUser] = useState(getStoredUser);
   const [showReportDialog, setShowReportDialog] = useState(false);
@@ -128,6 +146,13 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
     access.some((a) => String(a).toLowerCase() === "all" || String(a) === String(teamId));
 
   useEffect(() => {
+    setData(EMPTY_TEAM_DATA);
+    if (teamId) {
+      setActiveTeam(teamId);
+    }
+  }, [teamId, setActiveTeam]);
+
+  useEffect(() => {
     if (teamId === 22 && currentUser && hasAccess) {
       loadMonthlyReports();
     }
@@ -144,35 +169,37 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
     async function load() {
       setLoading(true);
       try {
-        const safeFetch = async (promise) => {
+        const safeFetch = async (promise, filterKind = null) => {
           try {
             const res = await promise;
-            return Array.isArray(res) ? res : (res?.items || []);
+            const list = Array.isArray(res) ? res : (res?.items || []);
+            return filterKind ? filterRecordsForActiveTeam(list, filterKind) : list;
           } catch (err) {
             console.warn("Slice load error (non-fatal):", err);
             return [];
           }
         };
 
+        const teamUuid = activeBackendTeam?.id || undefined;
         const fetches = {};
-        if (focus.cases)        fetches.cases        = safeFetch(api.entities.Case.list("-created_date", 100));
-        if (focus.clients)      fetches.clients      = safeFetch(api.entities.Client.list("-created_date", 100));
-        if (focus.families)     fetches.families     = safeFetch(api.entities.Family.list("-created_date", 100));
-        if (focus.programs)     fetches.programs     = safeFetch(api.entities.Program.list("-created_date", 100));
-        if (focus.funding)      fetches.funding      = safeFetch(api.entities.FundingGrant.list("-created_date", 50));
-        if (focus.donations)    fetches.donations    = safeFetch(api.entities.Donation.list("-created_date", 50));
-        if (focus.employees)    fetches.employees    = safeFetch(api.entities.Employee.list("-created_date", 100));
-        if (focus.incidents)    fetches.incidents    = safeFetch(api.entities.Incident.list("-created_date", 50));
-        if (focus.appointments) fetches.appointments = safeFetch(api.entities.Appointment.list("-created_date", 50));
-        if (focus.documents)    fetches.documents    = safeFetch(api.entities.Document.list("-created_date", 50));
+        if (focus.cases)        fetches.cases        = safeFetch(casesApi.list({ sort: "-created_date", limit: 100, assigned_team_id: teamUuid }), "case");
+        if (focus.clients)      fetches.clients      = safeFetch(clientsApi.listFiltered(null, 100, 0, false, teamUuid || null), teamUuid ? null : "client");
+        if (focus.families)     fetches.families     = safeFetch(api.entities.Family.list("-created_date", 100), "family");
+        if (focus.programs)     fetches.programs     = safeFetch(api.entities.Program.list("-created_date", 100), "program");
+        if (focus.funding)      fetches.funding      = safeFetch(api.entities.FundingGrant.list("-created_date", 50), "funding");
+        if (focus.donations)    fetches.donations    = safeFetch(api.entities.Donation.list("-created_date", 50), "donation");
+        if (focus.employees)    fetches.employees    = safeFetch(api.entities.Employee.list("-created_date", 100), "employee");
+        if (focus.incidents)    fetches.incidents    = safeFetch(api.entities.Incident.list("-created_date", 50), "incident");
+        if (focus.appointments) fetches.appointments = safeFetch(api.entities.Appointment.list("-created_date", 50), "appointment");
+        if (focus.documents)    fetches.documents    = safeFetch(api.entities.Document.list("-created_date", 50), "document");
 
         const keys = Object.keys(fetches);
         const results = await Promise.all(Object.values(fetches));
         if (!isMounted) return;
 
-        const resolved = {};
+        const resolved = { ...EMPTY_TEAM_DATA };
         keys.forEach((k, i) => { resolved[k] = results[i]; });
-        setData(prev => ({ ...prev, ...resolved }));
+        setData(resolved);
       } catch (err) {
         console.error("TeamDashboard load failed:", err);
       } finally {
@@ -184,7 +211,7 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
     return () => {
       isMounted = false;
     };
-  }, [teamId, currentUser, hasAccess]);
+  }, [teamId, currentUser, hasAccess, activeBackendTeam?.id, filterRecordsForActiveTeam]);
 
   if (id && !forcedTeamId && TEAM_CANONICAL_PATHS[parseInt(id, 10)]) {
     return <Navigate to={TEAM_CANONICAL_PATHS[parseInt(id, 10)]} replace />;
@@ -230,6 +257,11 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
             <ChevronLeft className="w-4 h-4" /> All Teams
           </Link>
         </div>
+        <TeamRoutedIntakesSection
+          teamCode={activeTeam?.teamCode}
+          primaryDepartment={activeTeam?.primaryDepartment}
+          teamName={team?.name}
+        />
         <PreventionHealingWorkspace />
       </div>
     );
@@ -311,6 +343,12 @@ export default function TeamDashboard({ teamId: forcedTeamId }) {
           </div>
         )}
       </div>
+
+      <TeamRoutedIntakesSection
+        teamCode={activeTeam?.teamCode}
+        primaryDepartment={activeTeam?.primaryDepartment}
+        teamName={team?.name}
+      />
 
       {teamId === 22 && (
         <PostMajorityMonthlyReportDialog

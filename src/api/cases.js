@@ -2,7 +2,18 @@ import { api } from './client';
 
 export const casesApi = {
   // Core Case CRUD & Listing
-  list: (params = {}) => api.entities.Case.list(params.sort, params.limit),
+  list: async (params = {}) => {
+    if (params.assigned_team_id || params.case_type) {
+      const q = new URLSearchParams();
+      if (params.assigned_team_id) q.set('assigned_team_id', params.assigned_team_id);
+      if (params.case_type) q.set('case_type', params.case_type);
+      if (params.limit) q.set('limit', params.limit);
+      if (params.sort) q.set('sort', params.sort);
+      const data = await api.get(`/api/v1/cases?${q.toString()}`);
+      return Array.isArray(data) ? data : (data?.items || []);
+    }
+    return api.entities.Case.list(params.sort, params.limit);
+  },
   filter: (query, sort, limit) => api.entities.Case.filter(query, sort, limit),
   get: (id) => api.entities.Case.get(id),
   create: (data) => api.entities.Case.create(data),

@@ -24,6 +24,7 @@ from app.permissions.dependencies import require_any_permission
 from app.permissions.service import PermissionService
 from app.services.file_security import generate_signed_file_url
 from app.services.notification_service import NotificationService
+from app.services.workflow_notification_service import format_actor_name_and_role
 from app.services.post_majority_report_service import (
     MONTH_NAMES,
     POST_MAJORITY_DATASET_KEY,
@@ -450,15 +451,25 @@ async def create_post_majority_report(
     )
 
     if report_status == "SUBMITTED":
+        _, _, actor_label = await format_actor_name_and_role(db, user.id)
         await _notify_supervisors_or_higher(
             db,
             team_id=team.id,
             exclude_user_id=user.id,
             event_type="POST_MAJORITY_REPORT_SUBMITTED",
             title="Monthly Statistics Report Awaiting Approval",
-            message=f"{user.full_name or user.email} submitted '{title}' for supervisor or higher approval.",
+            message=f"{actor_label} submitted '{title}' for supervisor or higher approval.",
             report_id=report.id,
             priority="HIGH",
+        )
+        await NotificationService(db).notify_user(
+            recipient_id=user.id,
+            event_type="POST_MAJORITY_REPORT_SUBMITTED_PENDING",
+            title=f"Sent & Pending Approval: {title}",
+            message=f"Your monthly report '{title}' has been submitted and is pending approval.",
+            related_entity_type="post_majority_report",
+            related_entity_id=report.id,
+            priority="NORMAL",
         )
 
     await db.commit()
@@ -595,15 +606,25 @@ async def update_post_majority_report(
     )
 
     if next_status == "SUBMITTED":
+        _, _, actor_label = await format_actor_name_and_role(db, user.id)
         await _notify_supervisors_or_higher(
             db,
             team_id=team.id,
             exclude_user_id=user.id,
             event_type="POST_MAJORITY_REPORT_SUBMITTED",
             title="Monthly Statistics Report Awaiting Approval",
-            message=f"{user.full_name or user.email} submitted '{title}' for supervisor or higher approval.",
+            message=f"{actor_label} submitted '{title}' for supervisor or higher approval.",
             report_id=report.id,
             priority="HIGH",
+        )
+        await NotificationService(db).notify_user(
+            recipient_id=user.id,
+            event_type="POST_MAJORITY_REPORT_SUBMITTED_PENDING",
+            title=f"Sent & Pending Approval: {title}",
+            message=f"Your monthly report '{title}' has been submitted and is pending approval.",
+            related_entity_type="post_majority_report",
+            related_entity_id=report.id,
+            priority="NORMAL",
         )
 
     await db.commit()
@@ -689,6 +710,7 @@ async def request_post_majority_correction(
         ip_address=request.client.host if request.client else None,
     )
 
+    _, _, actor_label = await format_actor_name_and_role(db, user.id)
     await _notify_supervisors_or_higher(
         db,
         team_id=team.id,
@@ -696,11 +718,20 @@ async def request_post_majority_correction(
         event_type="POST_MAJORITY_CORRECTION_REQUESTED",
         title="Correction Approval Requested: Monthly Report",
         message=(
-            f"{user.full_name or user.email} requested permission to edit final report '{report.name}'. "
+            f"{actor_label} requested permission to edit final report '{report.name}'. "
             f"Reason: {clean_reason}"
         ),
         report_id=report.id,
         priority="HIGH",
+    )
+    await NotificationService(db).notify_user(
+        recipient_id=user.id,
+        event_type="POST_MAJORITY_CORRECTION_PENDING",
+        title=f"Sent & Pending Approval: {report.name}",
+        message=f"Your correction request for '{report.name}' has been sent and is pending approval.",
+        related_entity_type="post_majority_report",
+        related_entity_id=report.id,
+        priority="NORMAL",
     )
 
     await db.commit()
@@ -735,7 +766,7 @@ async def review_post_majority_report(
     cfg = dict(report.configuration or {})
     prev_status = cfg.get("status", "DRAFT")
     now_iso = datetime.now(UTC).isoformat()
-    actor_name = user.full_name or user.email
+    actor_name, _, actor_label = await format_actor_name_and_role(db, user.id)
     notes = (payload.review_notes or "").strip()
 
     if payload.decision == "APPROVE":
@@ -748,9 +779,9 @@ async def review_post_majority_report(
         rev_action = "APPROVED_FINAL"
         cfg["approved_at"] = now_iso
         cfg["approved_by_id"] = str(user.id)
-        cfg["approved_by_name"] = actor_name
+        cfg["approved_by_name"] = actor_label
         cfg["correction_request"] = None
-        notif_event = ("POST_MAJORITY_REPORT_APPROVED", "Monthly Report Approved (Final)", f"{actor_name} approved '{report.name}' as final.", "NORMAL")
+        notif_event = ("POST_MAJORITY_REPORT_APPROVED", "Monthly Report Approved (Final)", f"'{report.name}' was approved as final by {actor_label}.", "NORMAL")
     elif payload.decision == "RETURN_FOR_REVISION":
         if prev_status != "SUBMITTED":
             raise HTTPException(
@@ -762,7 +793,7 @@ async def review_post_majority_report(
         notif_event = (
             "POST_MAJORITY_REPORT_REVISION_REQUESTED",
             "Monthly Report Returned for Revision",
-            f"{actor_name} returned '{report.name}' for revision.{f' Notes: {notes}' if notes else ''}",
+            f"'{report.name}' was returned for revision by {actor_label}.{f' Notes: {notes}' if notes else ''}",
             "HIGH",
         )
     elif payload.decision == "APPROVE_CORRECTION":
@@ -776,7 +807,7 @@ async def review_post_majority_report(
         notif_event = (
             "POST_MAJORITY_CORRECTION_APPROVED",
             "Correction Approved: Report Unlocked for Editing",
-            f"{actor_name} approved your correction request on '{report.name}'. You may now edit and resubmit for final approval.",
+            f"Your correction request on '{report.name}' was approved by {actor_label}. You may now edit and resubmit for final approval.",
             "HIGH",
         )
     else:  # DECLINE_CORRECTION
@@ -791,7 +822,7 @@ async def review_post_majority_report(
         notif_event = (
             "POST_MAJORITY_CORRECTION_DECLINED",
             "Correction Request Declined",
-            f"{actor_name} declined the correction request on '{report.name}'; the approved report remains final.{f' Reason: {notes}' if notes else ''}",
+            f"Correction request on '{report.name}' was declined by {actor_label}; the approved report remains final.{f' Reason: {notes}' if notes else ''}",
             "NORMAL",
         )
 

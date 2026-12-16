@@ -37,6 +37,12 @@ from app.schemas.front_desk import (
 )
 from app.services.duplicate_service import DuplicateService
 from app.services.notification_service import NotificationService
+from app.services.workflow_notification_service import (
+    find_approver_user_ids,
+    notify_decision,
+    notify_pending_submission,
+    resolve_department_aliases,
+)
 from app.workflows.outbox import OutboxService
 
 logger = logging.getLogger("crbcl.front_desk")
@@ -289,6 +295,8 @@ class FrontDeskService:
         self,
         status_filter: str | None = None,
         department_filter: str | None = None,
+        team_code: str | None = None,
+        statuses: list[str] | None = None,
         query: str | None = None,
         offset: int = 0,
         limit: int = 50,
@@ -298,11 +306,24 @@ class FrontDeskService:
 
         if status_filter and status_filter.upper() != "ALL":
             base_stmt = base_stmt.where(FrontDeskSubmission.status == status_filter.upper())
+        elif statuses:
+            base_stmt = base_stmt.where(FrontDeskSubmission.status.in_([s.upper() for s in statuses]))
 
-        if department_filter and department_filter.strip():
-            base_stmt = base_stmt.where(
-                FrontDeskSubmission.destination_department == department_filter.strip()
-            )
+        if (department_filter and department_filter.strip()) or (team_code and team_code.strip()):
+            aliases = resolve_department_aliases(department_filter, team_code)
+            dept_conditions = []
+            if aliases:
+                dept_conditions.append(
+                    func.lower(func.trim(FrontDeskSubmission.destination_department)).in_(aliases)
+                )
+            if department_filter and department_filter.strip():
+                clean_dept = department_filter.strip()
+                dept_conditions.append(FrontDeskSubmission.destination_department.ilike(clean_dept))
+            if (team_code or "").strip().lower() in {"post_majority", "22"} or "post" in (department_filter or "").lower():
+                dept_conditions.append(FrontDeskSubmission.destination_department.ilike("%post%majority%"))
+                dept_conditions.append(FrontDeskSubmission.destination_department.ilike("%young adult%"))
+            if dept_conditions:
+                base_stmt = base_stmt.where(or_(*dept_conditions))
 
         if query and query.strip():
             term = f"%{query.strip()}%"
@@ -429,6 +450,26 @@ class FrontDeskService:
             },
         )
 
+        approvers = await find_approver_user_ids(
+            self.db,
+            department=submission.destination_department,
+            team_id=submission.destination_team_id,
+            include_team_members=True,
+            exclude_user_id=user_id,
+        )
+        await notify_pending_submission(
+            self.db,
+            actor_id=user_id,
+            item_label=f"Intake {submission.submission_number}",
+            entity_type="front_desk_submission",
+            entity_id=submission.id,
+            approver_ids=approvers,
+            pending_type="PUBLIC_INTAKE_ROUTED_PENDING",
+            approver_type="PUBLIC_INTAKE_ROUTED",
+            destination_label=submission.destination_department,
+            priority="HIGH" if str(submission.urgency or "").lower() in {"high", "critical"} else "NORMAL",
+        )
+
         await self.db.commit()
         await self.db.refresh(submission)
         return submission
@@ -456,7 +497,13 @@ class FrontDeskService:
             "DUPLICATE",
             "OUT_OF_SCOPE",
         }
-        normalized = action.upper().strip()
+        alias_map = {
+            "ACCEPT": "ACCEPTED",
+            "APPROVE": "ACCEPTED",
+            "RETURN": "RETURNED_TO_FRONT_DESK",
+        }
+        raw_action = action.upper().strip()
+        normalized = alias_map.get(raw_action, raw_action)
         if normalized not in valid_actions:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -505,6 +552,38 @@ class FrontDeskService:
                     "destination_department": submission.destination_department,
                     "accepted_by": str(user_id),
                 },
+            )
+
+        decision_map = {
+            "ACCEPTED": ("accepted & approved", "PUBLIC_INTAKE_ACCEPTED", "NORMAL"),
+            "RETURNED_TO_FRONT_DESK": ("returned for review", "PUBLIC_INTAKE_RETURNED", "HIGH"),
+            "DUPLICATE": ("marked as duplicate", "PUBLIC_INTAKE_DUPLICATE", "NORMAL"),
+            "OUT_OF_SCOPE": ("marked out of scope", "PUBLIC_INTAKE_OUT_OF_SCOPE", "NORMAL"),
+        }
+        if normalized in decision_map:
+            verb, n_type, prio = decision_map[normalized]
+            hist_res = await self.db.execute(
+                select(FrontDeskRoutingHistory.changed_by_id).where(
+                    FrontDeskRoutingHistory.submission_id == submission.id,
+                    FrontDeskRoutingHistory.changed_by_id.is_not(None),
+                )
+            )
+            history_actors = {uid for (uid,) in hist_res.all() if uid}
+            recipient_ids = set(history_actors)
+            if submission.front_desk_worker_id:
+                recipient_ids.add(submission.front_desk_worker_id)
+            recipient_ids.discard(user_id)
+            await notify_decision(
+                self.db,
+                actor_id=user_id,
+                recipient_ids=recipient_ids,
+                item_label=f"Routed Intake {submission.submission_number}",
+                decision_verb=verb,
+                entity_type="front_desk_submission",
+                entity_id=submission.id,
+                notif_type=n_type,
+                notes=notes,
+                priority=prio,
             )
 
         await self.db.commit()
@@ -807,7 +886,7 @@ class FrontDeskService:
             },
         )
 
-        # Notify active Intake / Contact Us staff (front_desk) and IT Admins
+        # Notify active I & C Staff (front_desk) and IT Admins
         try:
             users_res = await self.db.execute(
                 select(User)
@@ -844,7 +923,7 @@ class FrontDeskService:
         payload: FrontDeskSubmissionUpdateRequest,
         user_id: uuid.UUID,
     ) -> FrontDeskSubmission:
-        """Allow Intake / Contact Us staff to update submitted form details."""
+        """Allow I & C Staff to update submitted form details."""
         submission = await self.get_submission(submission_id)
         if not submission:
             raise HTTPException(
@@ -931,7 +1010,7 @@ class FrontDeskService:
             previous_destination=submission.destination_department,
             new_destination=submission.destination_department,
             changed_by_id=user_id,
-            reason_note="Form updated by Intake / Contact Us staff",
+            reason_note="Form updated by I & C Staff",
         )
 
         await self.audit.log_event(
