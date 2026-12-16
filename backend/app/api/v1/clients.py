@@ -1786,6 +1786,8 @@ async def permanently_delete_client(
             detail={"error": {"code": "CLIENT_NOT_FOUND", "message": "Client record not found"}},
         )
 
+    linked_person_id = client.person_id
+
     audit_service = AuditService(db)
     await audit_service.log_event(
         event_type="CLIENT_PURGED_PERMANENTLY",
@@ -1818,6 +1820,14 @@ async def permanently_delete_client(
     await db.execute(update(TimelineEvent).where(TimelineEvent.client_id == client_id).values(client_id=None))
 
     await db.execute(delete(Client).where(Client.id == client_id))
+    if linked_person_id is not None:
+        other_client_res = await db.execute(select(Client.id).where(Client.person_id == linked_person_id))
+        if other_client_res.first() is None:
+            await db.execute(
+                update(Person)
+                .where(Person.id == linked_person_id, Person.deleted_at.is_(None))
+                .values(deleted_at=datetime.now(UTC))
+            )
     await db.commit()
     return None
 

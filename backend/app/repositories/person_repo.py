@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import uuid
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.models.client import Client
 from app.models.person import (
     Person,
     PersonSequence,
@@ -62,8 +63,19 @@ class PersonRepository(BaseRepository[Person]):
         limit: int = 50,
         offset: int = 0,
     ) -> tuple[list[Person], int]:
-        """Search canonical persons by name, ID number, and DOB."""
-        stmt = select(Person).where(Person.deleted_at.is_(None))
+        """Search canonical persons by name, ID number, and DOB, excluding trashed clients."""
+        has_trashed_client = exists().where(
+            Client.person_id == Person.id,
+            Client.deleted_at.is_not(None),
+        )
+        has_active_client = exists().where(
+            Client.person_id == Person.id,
+            Client.deleted_at.is_(None),
+        )
+        stmt = select(Person).where(
+            Person.deleted_at.is_(None),
+            or_(~has_trashed_client, has_active_client),
+        )
 
         if person_id_number and person_id_number.strip():
             clean_id = person_id_number.strip().lstrip("#")
