@@ -162,7 +162,6 @@ DEPARTMENT_TEAM_ALIASES: dict[str, set[str]] = {
         "intake_investigations",
         "intake & assessment",
         "intake & investigations",
-        "intake & referrals",
     },
     "quality_assurance": {
         "quality_assurance",

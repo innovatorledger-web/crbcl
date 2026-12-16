@@ -20,7 +20,6 @@ export const DEPARTMENTS = [
   "Human Resources",
   "Operations & Facilities",
   "Intake / Contact Us",
-  "Intake & Referrals",
   "Housing (Home Fire)",
   "IT & Systems",
   "Communications",

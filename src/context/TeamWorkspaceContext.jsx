@@ -98,8 +98,8 @@ export const TEAM_WORKSPACE_CONFIGS = {
   },
   10: {
     teamCode: "intake_investigations",
-    primaryDepartment: "Intake & Referrals",
-    departmentAliases: ["intake & assessment", "intake & investigations", "intake & referrals"],
+    primaryDepartment: "Intake & Assessment",
+    departmentAliases: ["intake & assessment", "intake & investigations"],
     caseTypes: ["INTAKE", "INVESTIGATION"],
     keywords: ["intake", "referral", "screening"],
     sidebarPaths: ["/intake-assessment", "/intake/new", "/intake", "/cases", "/clients", "/families", "/schedule", "/incidents", "/company-policy"],
