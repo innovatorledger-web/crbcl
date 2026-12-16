@@ -379,7 +379,7 @@ class FrontDeskService:
         if normalized not in valid_statuses:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid front desk review status: {new_status}. Allowed: {valid_statuses}",
+                detail=f"Invalid I & C Staff review status: {new_status}. Allowed: {valid_statuses}",
             )
 
         submission = await self.get_submission(submission_id)
@@ -401,6 +401,25 @@ class FrontDeskService:
             changed_by_id=user_id,
             reason_note=notes,
         )
+
+        if normalized == "FRONT_DESK_REVIEW":
+            approvers = await find_approver_user_ids(
+                self.db,
+                department=submission.destination_department or "Intake / Contact Us",
+                include_team_members=False,
+                exclude_user_id=user_id,
+            )
+            await notify_pending_submission(
+                self.db,
+                actor_id=user_id,
+                item_label=f"Intake {submission.submission_number} (I & C Review)",
+                entity_type="front_desk_submission",
+                entity_id=submission.id,
+                approver_ids=approvers,
+                pending_type="PUBLIC_INTAKE_REVIEW_PENDING",
+                approver_type="PUBLIC_INTAKE_REVIEW_APPROVAL",
+                priority="HIGH" if str(submission.urgency or "").lower() in {"high", "critical"} else "NORMAL",
+            )
 
         await self.db.commit()
         await self.db.refresh(submission)
@@ -1020,6 +1039,25 @@ class FrontDeskService:
             entity_id=submission.id,
             after_data={"submission_number": submission.submission_number},
         )
+
+        if submission.status == "FRONT_DESK_REVIEW":
+            approvers = await find_approver_user_ids(
+                self.db,
+                department=submission.destination_department or "Intake / Contact Us",
+                include_team_members=False,
+                exclude_user_id=user_id,
+            )
+            await notify_pending_submission(
+                self.db,
+                actor_id=user_id,
+                item_label=f"Intake {submission.submission_number} (I & C Review)",
+                entity_type="front_desk_submission",
+                entity_id=submission.id,
+                approver_ids=approvers,
+                pending_type="PUBLIC_INTAKE_REVIEW_PENDING",
+                approver_type="PUBLIC_INTAKE_REVIEW_APPROVAL",
+                priority="HIGH" if str(submission.urgency or "").lower() in {"high", "critical"} else "NORMAL",
+            )
 
         sub_id = submission.id
         await self.db.commit()

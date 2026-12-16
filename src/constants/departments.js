@@ -43,7 +43,6 @@ export const DEPARTMENTS = [
   "Culture & Wellness",
   "Culture & Wellness - Kukom/Mushoms",
   // Legacy aliases for backward compatibility with existing test seeds
-  "Front Desk / First Impression",
   "Case Management",
   "Administration",
 ];

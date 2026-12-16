@@ -345,8 +345,8 @@ export default function FrontDeskDashboard() {
     try {
       await api.frontDesk.departmentAction(sub.id, { action, notes: null });
       toast({
-        title: action === "ACCEPTED" ? "Submission Accepted" : "Submission Returned",
-        description: `${sub.submission_number} ${action === "ACCEPTED" ? "accepted" : "returned"}.`,
+        title: action === "ACCEPTED" ? "Submission Approved" : "Submission Returned",
+        description: `${sub.submission_number} ${action === "ACCEPTED" ? "approved" : "returned"}.`,
       });
       setDetailModalOpen(false);
       fetchStats();
@@ -379,7 +379,7 @@ export default function FrontDeskDashboard() {
       });
       toast({
         title: "Status Updated",
-        description: `Submission marked as ${reviewStatus.replace(/_/g, " ")}.`,
+        description: `Submission marked as ${reviewStatus === "FRONT_DESK_REVIEW" ? "I & C Staff Review" : reviewStatus.replace(/_/g, " ")}.`,
       });
       setReviewModalOpen(false);
       setDetailModalOpen(false);
@@ -463,7 +463,7 @@ export default function FrontDeskDashboard() {
       case "RECEIVED":
         return <Badge className="bg-sky-600 text-white hover:bg-sky-700">New / Received</Badge>;
       case "FRONT_DESK_REVIEW":
-        return <Badge className="bg-amber-600 text-white hover:bg-amber-700">Front Desk Review</Badge>;
+        return <Badge className="bg-amber-600 text-white hover:bg-amber-700">I &amp; C Staff Review</Badge>;
       case "ROUTED":
         return <Badge className="bg-indigo-600 text-white hover:bg-indigo-700">Routed to Dept</Badge>;
       case "DEPARTMENT_REVIEW":
@@ -785,7 +785,7 @@ export default function FrontDeskDashboard() {
                       >
                         Route
                       </Button>
-                      {canApproveRouted && ["ROUTED", "DEPARTMENT_REVIEW"].includes(sub.status) && (
+                      {canApproveRouted && ["FRONT_DESK_REVIEW", "ROUTED", "DEPARTMENT_REVIEW"].includes(sub.status) && (
                         <>
                           <Button
                             size="sm"
@@ -793,7 +793,7 @@ export default function FrontDeskDashboard() {
                             disabled={actionLoading}
                             className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white"
                           >
-                            Accept
+                            {sub.status === "FRONT_DESK_REVIEW" ? "Approve" : "Accept"}
                           </Button>
                           <Button
                             size="sm"
@@ -1212,7 +1212,7 @@ export default function FrontDeskDashboard() {
                   </Button>
                 </div>
                 <div className="flex gap-2">
-                  {canApproveRouted && ["ROUTED", "DEPARTMENT_REVIEW"].includes(selectedSubmission.status) && (
+                  {canApproveRouted && ["FRONT_DESK_REVIEW", "ROUTED", "DEPARTMENT_REVIEW"].includes(selectedSubmission.status) && (
                     <>
                       <Button
                         size="sm"
@@ -1228,7 +1228,7 @@ export default function FrontDeskDashboard() {
                         disabled={actionLoading}
                         onClick={() => handleDepartmentDecision(selectedSubmission, "ACCEPTED")}
                       >
-                        Accept
+                        {selectedSubmission.status === "FRONT_DESK_REVIEW" ? "Approve" : "Accept"}
                       </Button>
                     </>
                   )}
@@ -1331,7 +1331,7 @@ export default function FrontDeskDashboard() {
           <DialogHeader>
             <DialogTitle className="text-lg font-bold">Update Review Status</DialogTitle>
             <DialogDescription className="text-xs">
-              Mark submission under Front Desk review, or resolve non-routable items (Duplicate, Out of Scope, Spam).
+              Mark submission under I &amp; C Staff review, or resolve non-routable items (Duplicate, Out of Scope, Spam).
             </DialogDescription>
           </DialogHeader>
 
@@ -1343,7 +1343,7 @@ export default function FrontDeskDashboard() {
                   <SelectValue placeholder="Select status" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="FRONT_DESK_REVIEW">Under Review (Front Desk)</SelectItem>
+                  <SelectItem value="FRONT_DESK_REVIEW">Under Review (I &amp; C Staff)</SelectItem>
                   <SelectItem value="DUPLICATE">Duplicate Record</SelectItem>
                   <SelectItem value="OUT_OF_SCOPE">Out of Scope</SelectItem>
                   <SelectItem value="SPAM">Spam</SelectItem>
@@ -1435,7 +1435,7 @@ export default function FrontDeskDashboard() {
               Record Public Intake (Walk-In / Phone / Counter)
             </DialogTitle>
             <DialogDescription className="text-xs">
-              Log an in-person, phone, or direct counter inquiry for Front Desk triage.
+              Log an in-person, phone, or direct counter inquiry for I &amp; C Staff triage.
             </DialogDescription>
           </DialogHeader>
 

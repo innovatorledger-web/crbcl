@@ -280,7 +280,7 @@ async def get_submission(
     if not submission:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Front Desk submission not found",
+            detail="I & C Staff submission not found",
         )
     return _build_submission_response(submission)
 
