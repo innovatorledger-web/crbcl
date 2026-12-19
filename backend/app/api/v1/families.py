@@ -22,6 +22,7 @@ from app.permissions.constants import Permissions
 from app.permissions.dependencies import require_any_permission, require_permission
 from app.permissions.service import PermissionService
 from app.repositories.family_repo import FamilyRepository
+from app.repositories.person_repo import PersonRepository
 from app.repositories.relationship_repo import RelationshipRepository
 from app.schemas.common import PaginatedResponse, PaginationMeta
 from app.schemas.family import FamilyCreate, FamilyResponse, FamilyUpdate
@@ -402,7 +403,9 @@ async def add_genogram_member(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                 detail={"error": {"code": "MISSING_NAME", "message": "First name and last name are required"}},
             )
+        person_id_number = await PersonRepository(db).generate_person_id_number()
         person = Person(
+            person_id_number=person_id_number,
             first_name=payload.first_name.strip(),
             last_name=payload.last_name.strip(),
             preferred_name=(payload.preferred_name or "").strip() or None,
@@ -422,7 +425,7 @@ async def add_genogram_member(
             FamilyMember.is_active == True,  # noqa: E712
         )
     )
-    member = existing_res.scalar_one_or_none()
+    member = existing_res.scalars().first()
     generation = payload.generation if payload.generation is not None else _infer_generation(payload.role)
     meta = {
         "isDeceased": bool(payload.is_deceased),
@@ -493,7 +496,7 @@ async def update_genogram_member(
             FamilyMember.is_active == True,  # noqa: E712
         )
     )
-    member = mem_res.scalar_one_or_none()
+    member = mem_res.scalars().first()
     if member:
         if payload.role is not None:
             member.role = payload.role
@@ -667,6 +670,7 @@ async def upload_genogram_file(
     imported_relationships = 0
     if import_nodes and ext in {".gno", ".xml", ".zip"}:
         parsed = parse_genopro_file(content, filename)
+        person_repo = PersonRepository(db)
         ref_to_person_id: dict[str, uuid.UUID] = {}
         for ind in parsed.get("individuals", []):
             dob_val = None
@@ -675,7 +679,9 @@ async def upload_genogram_file(
                     dob_val = date.fromisoformat(ind["date_of_birth"])
                 except ValueError:
                     dob_val = None
+            person_id_number = await person_repo.generate_person_id_number()
             person = Person(
+                person_id_number=person_id_number,
                 first_name=ind["first_name"],
                 last_name=ind["last_name"],
                 preferred_name=ind.get("preferred_name"),

@@ -385,8 +385,10 @@ class GenogramService:
             pos_x = meta.get("x")
             pos_y = meta.get("y")
             has_pos = isinstance(pos_x, (int, float)) and isinstance(pos_y, (int, float))
-            generation = meta.get("generation")
-            if generation is None:
+            raw_gen = meta.get("generation")
+            try:
+                generation = int(raw_gen) if raw_gen is not None and raw_gen != "" else _infer_generation(member_role)
+            except (ValueError, TypeError):
                 generation = _infer_generation(member_role)
 
             nodes.append(
@@ -409,7 +411,7 @@ class GenogramService:
                         "isDeceased": bool(meta.get("isDeceased", False)),
                         "deathYear": meta.get("deathYear"),
                         "isIndexClient": bool(meta.get("isIndexClient", False)),
-                        "generation": int(generation),
+                        "generation": generation,
                         "notes": plain_notes,
                         "x": float(pos_x) if has_pos else None,
                         "y": float(pos_y) if has_pos else None,
@@ -423,6 +425,7 @@ class GenogramService:
             if r.person_a_id not in persons or r.person_b_id not in persons:
                 continue
             plain_notes, meta = _parse_meta_notes(r.notes)
+            rel_type = (r.relationship_type or "other").strip() or "other"
             edges.append(
                 {
                     "id": f"rel-{r.id}",
@@ -430,9 +433,9 @@ class GenogramService:
                     "source": str(r.person_a_id),
                     "target": str(r.person_b_id),
                     "type": "smoothstep",
-                    "label": r.relationship_type.replace("_", " ").title(),
+                    "label": rel_type.replace("_", " ").title(),
                     "data": {
-                        "relationshipType": r.relationship_type,
+                        "relationshipType": rel_type,
                         "emotionalStyle": meta.get("emotionalStyle", "normal"),
                         "notes": plain_notes,
                     },

@@ -51,3 +51,36 @@ async def test_family_relationships_and_genogram(client: AsyncClient, caseworker
     assert len(genogram["nodes"]) >= 2
     assert len(genogram["edges"]) >= 1
     assert genogram["edges"][0]["label"] == "Mother Of"
+
+
+@pytest.mark.asyncio
+async def test_add_genogram_member_creates_person_and_member(client: AsyncClient, caseworker_user):
+    fam_res = await client.post(
+        "/api/v1/families",
+        json={"family_name": "Test Genogram Family", "status": "Active"},
+        headers=caseworker_user["headers"],
+    )
+    assert fam_res.status_code == 201
+    family_id = fam_res.json()["id"]
+
+    res = await client.post(
+        f"/api/v1/families/{family_id}/genogram/members",
+        json={
+            "first_name": "tyvyh",
+            "last_name": "yyfhbj",
+            "preferred_name": "ttttt",
+            "gender": "Female",
+            "role": "Grandparent / Elder",
+            "generation": 1,
+            "date_of_birth": "1994-07-10",
+            "is_index_client": False,
+            "is_deceased": False,
+            "death_year": None,
+            "notes": "",
+        },
+        headers=caseworker_user["headers"],
+    )
+    assert res.status_code == 201, res.text
+    data = res.json()
+    assert len(data["nodes"]) == 1
+    assert data["nodes"][0]["data"]["firstName"] == "tyvyh"
