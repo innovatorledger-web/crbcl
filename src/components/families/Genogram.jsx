@@ -84,6 +84,26 @@ const EMOTIONAL_STYLE_OPTIONS = [
 const UNION_TYPES = new Set(["spouse_of", "partner_of", "married_to", "common_law", "separated_from", "divorced_from"]);
 const KINSHIP_TYPES = new Set(["guardian_of", "caregiver_of", "foster_parent_of", "elder_mentor_of"]);
 
+function inferGenerationFromRole(role) {
+  const r = (role || "").toLowerCase();
+  if (r.includes("grandparent") || r.includes("elder")) return "-1";
+  if (
+    r.includes("mother") ||
+    r.includes("father") ||
+    r.includes("parent") ||
+    r.includes("caregiver") ||
+    r.includes("guardian") ||
+    r.includes("foster") ||
+    r.includes("aunt") ||
+    r.includes("uncle") ||
+    r.includes("spouse") ||
+    r.includes("partner")
+  ) {
+    return "0";
+  }
+  return "1";
+}
+
 function computeAge(dob) {
   if (!dob) return null;
   const birth = new Date(dob);
@@ -1308,7 +1328,16 @@ export default function Genogram({
             </div>
             <div>
               <Label>Kinship / Family Role</Label>
-              <Select value={memberForm.role} onValueChange={(v) => setMemberForm({ ...memberForm, role: v })}>
+              <Select
+                value={memberForm.role}
+                onValueChange={(v) =>
+                  setMemberForm((prev) => ({
+                    ...prev,
+                    role: v,
+                    generation: editingNode ? prev.generation : inferGenerationFromRole(v),
+                  }))
+                }
+              >
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {ROLE_OPTIONS.map((r) => (
