@@ -444,7 +444,14 @@ class GenogramService:
 
         # 7. Fetch attached GenoPro / visual genogram files
         files_res = await self.db.execute(
-            select(Document)
+            select(
+                Document.id,
+                Document.original_filename,
+                Document.content_type,
+                Document.size_bytes,
+                Document.description,
+                Document.created_at,
+            )
             .where(
                 Document.entity_type == "family_genogram",
                 Document.entity_id == family_id,
@@ -454,15 +461,15 @@ class GenogramService:
         )
         files = [
             {
-                "id": str(doc.id),
-                "original_filename": doc.original_filename,
-                "content_type": doc.content_type,
-                "size_bytes": doc.size_bytes,
-                "description": doc.description,
-                "created_at": doc.created_at.isoformat() if doc.created_at else None,
-                "download_url": generate_signed_file_url(doc.id),
+                "id": str(doc_id),
+                "original_filename": orig_name,
+                "content_type": ctype,
+                "size_bytes": sz,
+                "description": desc,
+                "created_at": created_at.isoformat() if created_at else None,
+                "download_url": generate_signed_file_url(doc_id),
             }
-            for doc in files_res.scalars().all()
+            for doc_id, orig_name, ctype, sz, desc, created_at in files_res.all()
         ]
 
         return {

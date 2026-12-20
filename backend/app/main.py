@@ -41,6 +41,29 @@ async def lifespan(app: FastAPI):
     settings = get_settings()
     logger.info("Starting %s in %s mode...", settings.app_name, settings.app_env)
 
+    # Idempotently reconcile missing columns on documents table (for DBs without manual alembic run)
+    try:
+        from sqlalchemy import text
+        from app.core.database import engine
+
+        if engine.dialect.name == "postgresql":
+            async with engine.begin() as conn:
+                await conn.execute(text(
+                    "ALTER TABLE documents "
+                    "ADD COLUMN IF NOT EXISTS title VARCHAR(255) NOT NULL DEFAULT '', "
+                    "ADD COLUMN IF NOT EXISTS category VARCHAR(100) NOT NULL DEFAULT 'General', "
+                    "ADD COLUMN IF NOT EXISTS team_id UUID NULL, "
+                    "ADD COLUMN IF NOT EXISTS access_mode VARCHAR(50) NOT NULL DEFAULT 'INHERIT', "
+                    "ADD COLUMN IF NOT EXISTS allowed_roles JSONB NULL, "
+                    "ADD COLUMN IF NOT EXISTS allowed_user_ids JSONB NULL, "
+                    "ADD COLUMN IF NOT EXISTS restricted_roles JSONB NULL, "
+                    "ADD COLUMN IF NOT EXISTS restricted_user_ids JSONB NULL, "
+                    "ADD COLUMN IF NOT EXISTS document_content TEXT NULL, "
+                    "ADD COLUMN IF NOT EXISTS is_confidential BOOLEAN NOT NULL DEFAULT false"
+                ))
+    except Exception as doc_schema_err:
+        logger.warning("Startup documents schema reconciliation non-fatal error: %s", doc_schema_err)
+
     # Idempotently ensure database permissions, roles, and mappings exist
     try:
         from app.core.permission_sync import sync_system_permissions
