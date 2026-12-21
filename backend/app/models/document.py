@@ -5,9 +5,9 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from app.core.database import Base, SoftDeleteMixin, TimestampMixin
 
@@ -35,6 +35,7 @@ class Document(Base, TimestampMixin, SoftDeleteMixin):
     restricted_roles: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     restricted_user_ids: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     document_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+    file_data: Mapped[bytes | None] = deferred(mapped_column(LargeBinary, nullable=True))
     is_confidential: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     uploaded_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)

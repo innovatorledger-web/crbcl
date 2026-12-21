@@ -53,6 +53,8 @@ class StorageService:
 
         # Upload to storage provider
         await self.provider.upload(storage_path, content, content_type)
+        provider_name = "s3" if isinstance(self.provider, S3StorageProvider) else "local"
+        persisted_blob = content if provider_name == "local" and size_bytes <= 15 * 1024 * 1024 else None
 
         doc = Document(
             filename=storage_filename,
@@ -60,7 +62,8 @@ class StorageService:
             content_type=content_type,
             size_bytes=size_bytes,
             storage_path=storage_path,
-            storage_provider="local",
+            storage_provider=provider_name,
+            file_data=persisted_blob,
             entity_type=entity_type,
             entity_id=entity_id,
             uploaded_by=uploaded_by,
@@ -97,4 +100,9 @@ class StorageService:
         self.db.add(access_event)
         await self.db.flush()
 
-        return await self.provider.download(document.storage_path)
+        try:
+            return await self.provider.download(document.storage_path)
+        except FileNotFoundError:
+            if document.file_data is not None:
+                return document.file_data
+            raise

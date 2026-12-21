@@ -59,6 +59,7 @@ async def lifespan(app: FastAPI):
                     "ADD COLUMN IF NOT EXISTS restricted_roles JSONB NULL, "
                     "ADD COLUMN IF NOT EXISTS restricted_user_ids JSONB NULL, "
                     "ADD COLUMN IF NOT EXISTS document_content TEXT NULL, "
+                    "ADD COLUMN IF NOT EXISTS file_data BYTEA NULL, "
                     "ADD COLUMN IF NOT EXISTS is_confidential BOOLEAN NOT NULL DEFAULT false"
                 ))
     except Exception as doc_schema_err:

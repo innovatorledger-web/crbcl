@@ -676,10 +676,17 @@ async def download_document(
         try:
             file_bytes = await storage_service.provider.download(doc.storage_path)
         except FileNotFoundError as err:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Document file content not found in storage.",
-            ) from err
+            if doc.file_data is not None:
+                file_bytes = doc.file_data
+                try:
+                    await storage_service.provider.upload(doc.storage_path, file_bytes, doc.content_type)
+                except Exception:
+                    pass
+            else:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Document file content not found in storage.",
+                ) from err
 
     # Audit event
     user_id = doc.uploaded_by or doc.created_by
