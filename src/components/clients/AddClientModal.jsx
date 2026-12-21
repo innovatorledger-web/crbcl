@@ -28,6 +28,57 @@ import {
   ShieldCheck,
 } from "lucide-react";
 
+const createInitialNewPersonForm = () => ({
+  first_name: "",
+  middle_name: "",
+  last_name: "",
+  preferred_name: "",
+  aliases: "",
+  date_of_birth: "",
+  gender: "",
+  place_of_birth: "",
+  preferred_language: "English",
+  treaty_number: "",
+  band_nation: "",
+  health_card_number: "",
+  phone: "",
+  email: "",
+  emergency_contact_name: "",
+  emergency_contact_phone: "",
+  emergency_contact_relationship: "",
+  employment_status: "",
+  employer: "",
+  source_of_income: "",
+  physical_description: {
+    eye_colour: "",
+    hair_colour: "",
+    height_cm: null,
+    weight_kg: null,
+    tattoos: "",
+    piercings: "",
+    scars: "",
+    birthmarks: "",
+    distinguishing_marks: "",
+    glasses: false,
+    contact_lenses: false,
+    notes: "",
+  },
+  primary_address: {
+    address_line_1: "",
+    address_line_2: "",
+    city: "Regina",
+    province: "Saskatchewan",
+    postal_code: "",
+    on_reserve: false,
+  },
+  cultural_profile: {
+    cultural_connections: "",
+    ceremonies: "",
+    elders_connected: "",
+    land_based_activities: "",
+  },
+});
+
 export default function AddClientModal({ isOpen, onClose, onSuccess }) {
   const { toast } = useToast();
 
@@ -52,56 +103,7 @@ export default function AddClientModal({ isOpen, onClose, onSuccess }) {
   });
 
   // Comprehensive Person form state for creating new person
-  const [newPersonForm, setNewPersonForm] = useState({
-    first_name: "",
-    middle_name: "",
-    last_name: "",
-    preferred_name: "",
-    aliases: "",
-    date_of_birth: "",
-    gender: "",
-    place_of_birth: "",
-    preferred_language: "English",
-    treaty_number: "",
-    band_nation: "",
-    health_card_number: "",
-    phone: "",
-    email: "",
-    emergency_contact_name: "",
-    emergency_contact_phone: "",
-    emergency_contact_relationship: "",
-    employment_status: "",
-    employer: "",
-    source_of_income: "",
-    physical_description: {
-      eye_colour: "",
-      hair_colour: "",
-      height_cm: null,
-      weight_kg: null,
-      tattoos: "",
-      piercings: "",
-      scars: "",
-      birthmarks: "",
-      distinguishing_marks: "",
-      glasses: false,
-      contact_lenses: false,
-      notes: "",
-    },
-    primary_address: {
-      address_line_1: "",
-      address_line_2: "",
-      city: "Regina",
-      province: "Saskatchewan",
-      postal_code: "",
-      on_reserve: false,
-    },
-    cultural_profile: {
-      cultural_connections: "",
-      ceremonies: "",
-      elders_connected: "",
-      land_based_activities: "",
-    },
-  });
+  const [newPersonForm, setNewPersonForm] = useState(createInitialNewPersonForm);
 
   const [newClientProposalMeta, setNewClientProposalMeta] = useState({
     risk_level: "Low",
@@ -153,6 +155,7 @@ export default function AddClientModal({ isOpen, onClose, onSuccess }) {
       assigned_team_id: "",
       submission_notes: "",
     });
+    setNewPersonForm(createInitialNewPersonForm());
     onClose();
   };
 
@@ -297,10 +300,23 @@ export default function AddClientModal({ isOpen, onClose, onSuccess }) {
         };
       }
 
-      if (newPersonForm.primary_address?.address_line_1?.trim()) {
-        personData.primary_address = {
-          ...newPersonForm.primary_address,
-          address_line_1: newPersonForm.primary_address.address_line_1.trim(),
+      const addr = newPersonForm.primary_address || newPersonForm.address;
+      if (
+        addr &&
+        (addr.address_line_1?.trim() ||
+          addr.address_line_2?.trim() ||
+          addr.city?.trim() ||
+          addr.province?.trim() ||
+          addr.postal_code?.trim() ||
+          addr.on_reserve)
+      ) {
+        personData.address = {
+          ...addr,
+          address_line_1: addr.address_line_1?.trim() || "",
+          address_line_2: addr.address_line_2?.trim() || undefined,
+          city: addr.city?.trim() || "Regina",
+          province: addr.province?.trim() || "Saskatchewan",
+          postal_code: addr.postal_code?.trim() || undefined,
         };
       }
 

@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class PersonAddressBase(BaseModel):
     address_type: str = "Residential"
-    address_line_1: str
+    address_line_1: str = ""
     address_line_2: str | None = None
     city: str = "Regina"
     province: str = "Saskatchewan"
