@@ -30,7 +30,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
 
   final List<Map<String, dynamic>> _adminWorkspaces = const [
     {
-      'title': 'Front Desk / First Impression',
+      'title': 'Intake / Contact Us',
       'dept': 'Intake & Reception',
       'icon': Icons.desk_outlined,
       'color': Color(0xFF0C80B6),
@@ -76,7 +76,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
       'dept': 'Community Housing',
       'icon': Icons.home_work_outlined,
       'color': Color(0xFFD11A66),
-      'desc': 'Cote First Nation family housing allocation and shelter coordination.',
+      'desc': 'Cowessess First Nation family housing allocation and shelter coordination.',
     },
     {
       'title': 'Culture & Traditional Healing',
@@ -156,7 +156,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
     'Finance & Administration',
     'Human Resources',
     'Operations & Facilities',
-    'Front Desk / First Impression',
+    'Intake / Contact Us',
     'Intake & Referrals',
     'Child Welfare Intake',
     'Community Housing',
@@ -338,8 +338,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> with Single
     },
     {
       'id': 24,
-      'name': 'Front Desk / First Impression',
-      'short': 'Front Desk & Reception Triage Team',
+      'name': 'Intake / Contact Us',
+      'short': 'I & C Staff & Reception Triage Team',
       'color': Color(0xFFB45309),
       'responsibilities': 'Community reception, public inquiry triage, Google Forms intake processing, visitor coordination, and referral routing.',
     },

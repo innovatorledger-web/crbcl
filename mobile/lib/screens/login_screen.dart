@@ -290,7 +290,7 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Cote First Nation Family Wellness',
+                          'Cowessess First Nation Family Wellness',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 13,

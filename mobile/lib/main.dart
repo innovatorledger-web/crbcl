@@ -12,6 +12,9 @@ import 'screens/profile_screen.dart';
 import 'screens/client_draft_screen.dart';
 import 'screens/intake_draft_screen.dart';
 import 'screens/visit_draft_screen.dart';
+import 'screens/notifications_screen.dart';
+import 'screens/intake_queue_screen.dart';
+import 'screens/families_screen.dart';
 import 'services/theme_service.dart';
 
 void main() {
@@ -66,6 +69,9 @@ class CrbclMobileApp extends StatelessWidget {
         '/client-draft': (context) => const ClientDraftScreen(),
         '/intake-draft': (context) => const IntakeDraftScreen(),
         '/visit-draft': (context) => const VisitDraftScreen(),
+        '/notifications': (context) => const NotificationsScreen(),
+        '/intake-queue': (context) => const IntakeQueueScreen(),
+        '/families': (context) => const FamiliesScreen(),
       },
     );
   }

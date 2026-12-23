@@ -18,7 +18,7 @@ class _VisitDraftScreenState extends State<VisitDraftScreen> {
 
   String _entityType = 'HOME_VISIT';
   final _titleController = TextEditingController(text: 'Family Home Wellness Visit');
-  final _locationController = TextEditingController(text: 'Cote First Nation');
+  final _locationController = TextEditingController(text: 'Cowessess First Nation');
   final _notesController = TextEditingController();
   final _caseIdController = TextEditingController();
 

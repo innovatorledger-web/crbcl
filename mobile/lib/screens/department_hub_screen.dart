@@ -24,7 +24,7 @@ class _DepartmentHubScreenState extends State<DepartmentHubScreen> {
   }
 
   List<Map<String, dynamic>> _generateQueueItems(String title) {
-    if (title.contains('Front Desk')) {
+    if (title.contains('Front Desk') || title.contains('Intake / Contact')) {
       return [
         {
           'id': 'FD-8921',
@@ -34,7 +34,7 @@ class _DepartmentHubScreenState extends State<DepartmentHubScreen> {
           'status': 'Pending Triage',
           'priority': 'High',
           'assignee': 'Amanda Whitehawk',
-          'details': 'Caller inquiring about customary care placement documents and kinship support program schedule for Cote First Nation.',
+          'details': 'Caller inquiring about customary care placement documents and kinship support program schedule for Cowessess First Nation.',
         },
         {
           'id': 'FD-8919',
@@ -43,7 +43,7 @@ class _DepartmentHubScreenState extends State<DepartmentHubScreen> {
           'time': '35 mins ago',
           'status': 'In-Progress',
           'priority': 'Normal',
-          'assignee': 'Front Desk Queue',
+          'assignee': 'I & C Staff Queue',
           'details': 'Visitor checked in for family conference room A. Contacted caseworker Sarah Standingready.',
         },
         {
@@ -77,7 +77,7 @@ class _DepartmentHubScreenState extends State<DepartmentHubScreen> {
           'status': 'Dispatched',
           'priority': 'High',
           'assignee': 'Jessica Severight',
-          'details': 'Home visit travel to Cote First Nation community north sector. Pre-trip safety checklist verified.',
+          'details': 'Home visit travel to Cowessess First Nation community north sector. Pre-trip safety checklist verified.',
         },
         {
           'id': 'OC-4099',

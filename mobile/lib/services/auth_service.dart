@@ -1074,7 +1074,7 @@ class MobileAuthService {
         'name': 'Amanda Whitehawk',
         'full_name': 'Amanda Whitehawk',
         'email': 'a.whitehawk@crbcl.org',
-        'role': 'Front Desk Receptionist',
+        'role': 'I & C Staff',
         'role_key': 'front_desk',
         'department': 'Intake & Reception',
         'team_access': ['all'],

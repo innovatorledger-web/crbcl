@@ -17,7 +17,7 @@ class _IntakeDraftScreenState extends State<IntakeDraftScreen> {
   final _formKey = GlobalKey<FormState>();
 
   final _summaryController = TextEditingController();
-  final _communityController = TextEditingController(text: 'Cote First Nation');
+  final _communityController = TextEditingController(text: 'Cowessess First Nation');
   final _notesController = TextEditingController();
 
   DateTime _receivedDate = DateTime.now();

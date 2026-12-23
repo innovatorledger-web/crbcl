@@ -39,10 +39,41 @@ class _AppDrawerState extends State<AppDrawer> {
   }
 
   String _getRoleLabel(Map<String, dynamic> user, List<String> roles) {
-    final r = (user['role'] as String? ?? '').toLowerCase();
-    if (r.contains('ceo') || roles.contains('ceo')) return 'CEO';
-    if (r.contains('executive') || roles.contains('executive_director')) return 'Executive Director';
-    return 'IT Admin';
+    final roleMap = <String, String>{
+      'ceo': 'CEO',
+      'chief_executive_officer': 'CEO',
+      'executive_director': 'Executive Director',
+      'executive_officer': 'Executive Officer',
+      'executive_assistant': 'Executive Assistant',
+      'admin': 'IT Admin',
+      'it_admin': 'IT Admin',
+      'system_admin': 'IT Admin',
+      'front_desk': 'I & C Staff',
+      'caseworker': 'Caseworker',
+      'supervisor': 'Supervisor',
+      'director_manager': 'Director',
+      'program_director': 'Program Director',
+      'resource_director': 'Director of Resources',
+      'cultural_director': 'Director of Cultural Services',
+      'finance_staff': 'Finance Staff',
+      'hr_staff': 'HR Staff',
+      'nurse': 'Nurse',
+      'therapist': 'Therapist',
+      'case_aide': 'Case Aide',
+      'navigator': 'Navigator',
+      'office_coordinator': 'Office Coordinator',
+    };
+    for (final rk in roles) {
+      final key = rk.toLowerCase().trim();
+      if (roleMap.containsKey(key)) return roleMap[key]!;
+    }
+    final r = (user['role'] as String? ?? '').trim();
+    if (r.isNotEmpty) {
+      final key = r.toLowerCase();
+      if (roleMap.containsKey(key)) return roleMap[key]!;
+      return r.replaceAll('_', ' ');
+    }
+    return 'Staff';
   }
 
   void _navigateToTab(int index) {
@@ -204,6 +235,16 @@ class _AppDrawerState extends State<AppDrawer> {
                     onTap: () => _navigateToTab(2),
                   ),
                   _buildDrawerTile(
+                    icon: Icons.account_tree_outlined,
+                    label: 'Families & Genograms',
+                    onTap: () => _navigateToRoute('/families'),
+                  ),
+                  _buildDrawerTile(
+                    icon: Icons.notifications_outlined,
+                    label: 'Notifications',
+                    onTap: () => _navigateToRoute('/notifications'),
+                  ),
+                  _buildDrawerTile(
                     icon: Icons.cloud_sync_outlined,
                     activeIcon: Icons.cloud_sync,
                     label: 'Offline Workspace',
@@ -215,6 +256,11 @@ class _AppDrawerState extends State<AppDrawer> {
 
                   // FIELD OPERATIONS
                   _buildSectionHeader('FIELD OPERATIONS'),
+                  _buildDrawerTile(
+                    icon: Icons.inbox_outlined,
+                    label: 'Intake / Contact Us Queue',
+                    onTap: () => _navigateToRoute('/intake-queue'),
+                  ),
                   _buildDrawerTile(
                     icon: Icons.person_add_alt,
                     label: 'New Client Draft',

@@ -48,7 +48,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     'Finance & Administration',
     'Human Resources',
     'Operations & Facilities',
-    'Front Desk / First Impression',
+    'Intake / Contact Us',
     'Intake & Referrals',
     'Housing (Home Fire)',
     'IT & Systems',

@@ -67,7 +67,7 @@ class _ClientsTabScreenState extends State<ClientsTabScreen> {
           'approval_status': 'PENDING_APPROVAL',
           'status': 'Offline Draft',
           'risk_level': payload['risk_level'] ?? 'Low',
-          'band_nation': payload['band_nation'] ?? 'Cote First Nation',
+          'band_nation': payload['band_nation'] ?? '',
           'city': payload['city'] ?? 'Regina',
           'province': payload['province'] ?? 'SK',
           'date_of_birth': payload['date_of_birth'],
@@ -641,7 +641,7 @@ class _ClientsTabScreenState extends State<ClientsTabScreen> {
                   icon: Icons.flag_outlined,
                   colorScheme: colorScheme,
                   items: [
-                    {'label': 'Band / Nation', 'value': client['band_nation'] ?? 'Cote First Nation'},
+                    {'label': 'Band / Nation', 'value': (client['band_nation']?.toString().isNotEmpty == true) ? client['band_nation'] : 'Cowessess First Nation'},
                     {'label': 'Treaty / Status Card #', 'value': raw['treaty_number'] ?? 'None recorded'},
                     {'label': 'Indigenous Identity', 'value': raw['indigenous_identity'] ?? 'First Nations'},
                     {'label': 'Cultural Connections', 'value': raw['cultural_profile']?['cultural_connections'] ?? 'None recorded'},

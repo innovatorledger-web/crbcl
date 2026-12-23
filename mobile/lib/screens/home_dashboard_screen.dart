@@ -320,7 +320,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                             ),
                           ),
                           Text(
-                            'Cote First Nation',
+                            'Cowessess First Nation',
                             style: TextStyle(
                               fontSize: 11,
                               color: colorScheme.onSurface.withValues(alpha: 0.65),

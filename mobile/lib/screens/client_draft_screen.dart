@@ -50,7 +50,8 @@ class _ClientDraftScreenState extends State<ClientDraftScreen> with SingleTicker
   final _placeOfBirthController = TextEditingController();
   String _selectedLanguage = 'English';
   final _treatyController = TextEditingController();
-  final _bandNationController = TextEditingController(text: 'Cote First Nation');
+  final _bandNationController = TextEditingController();
+  String _selectedIndigenousIdentity = '';
   final _healthCardController = TextEditingController();
   File? _photoFile;
   String? _existingPhotoUrl;
@@ -114,6 +115,15 @@ class _ClientDraftScreenState extends State<ClientDraftScreen> with SingleTicker
     'Michif',
     'French',
     'Other',
+  ];
+
+  final List<String> _indigenousIdentityOptions = [
+    '',
+    'First Nation',
+    'Non-Status First Nation',
+    'Métis',
+    'Inuit',
+    'Prefer Not to Disclose',
   ];
 
   final List<String> _riskLevels = [
@@ -211,7 +221,10 @@ class _ClientDraftScreenState extends State<ClientDraftScreen> with SingleTicker
       }
 
       _treatyController.text = c['treaty_number'] ?? '';
-      _bandNationController.text = c['band_nation'] ?? 'Cote First Nation';
+      _bandNationController.text = c['band_nation'] ?? '';
+      if (_indigenousIdentityOptions.contains(c['indigenous_identity'])) {
+        _selectedIndigenousIdentity = c['indigenous_identity'] ?? '';
+      }
       _healthCardController.text = c['health_card_number'] ?? '';
       _existingPhotoUrl = c['photo_url'];
 
@@ -420,7 +433,8 @@ class _ClientDraftScreenState extends State<ClientDraftScreen> with SingleTicker
       'place_of_birth': _placeOfBirthController.text.trim().isNotEmpty ? _placeOfBirthController.text.trim() : null,
       'preferred_language': _selectedLanguage,
       'treaty_number': _treatyController.text.trim().isNotEmpty ? _treatyController.text.trim() : null,
-      'band_nation': _bandNationController.text.trim().isNotEmpty ? _bandNationController.text.trim() : 'Cote First Nation',
+      'band_nation': _bandNationController.text.trim().isNotEmpty ? _bandNationController.text.trim() : null,
+      'indigenous_identity': _selectedIndigenousIdentity.isNotEmpty ? _selectedIndigenousIdentity : null,
       'health_card_number': _healthCardController.text.trim().isNotEmpty ? _healthCardController.text.trim() : null,
       'phone': _phoneController.text.trim().isNotEmpty ? _phoneController.text.trim() : null,
       'email': _emailController.text.trim().isNotEmpty ? _emailController.text.trim() : null,
@@ -430,8 +444,8 @@ class _ClientDraftScreenState extends State<ClientDraftScreen> with SingleTicker
       'employment_status': _selectedEmploymentStatus.isNotEmpty ? _selectedEmploymentStatus : null,
       'employer': _employerController.text.trim().isNotEmpty ? _employerController.text.trim() : null,
       'source_of_income': _sourceOfIncomeController.text.trim().isNotEmpty ? _sourceOfIncomeController.text.trim() : null,
-      'primary_address': {
-        'address_line_1': _address1Controller.text.trim().isNotEmpty ? _address1Controller.text.trim() : 'General Delivery',
+      'address': {
+        'address_line_1': _address1Controller.text.trim(),
         'address_line_2': _address2Controller.text.trim().isNotEmpty ? _address2Controller.text.trim() : null,
         'city': _cityController.text.trim().isNotEmpty ? _cityController.text.trim() : 'Regina',
         'province': _provinceController.text.trim().isNotEmpty ? _provinceController.text.trim() : 'Saskatchewan',
@@ -1298,6 +1312,24 @@ class _ClientDraftScreenState extends State<ClientDraftScreen> with SingleTicker
           title: 'OFFICIAL & INDIGENOUS IDENTIFICATION',
           subtitle: 'Treaty card, band registry, and provincial health coverage',
           children: [
+            DropdownButtonFormField<String>(
+              initialValue: _selectedIndigenousIdentity,
+              decoration: _inputDeco(
+                context,
+                labelText: 'Indigenous Identity',
+                prefixIcon: const Icon(Icons.diversity_3_outlined, size: 18),
+              ),
+              items: _indigenousIdentityOptions
+                  .map(
+                    (opt) => DropdownMenuItem(
+                      value: opt,
+                      child: Text(opt.isEmpty ? 'Select Indigenous Identity' : opt),
+                    ),
+                  )
+                  .toList(),
+              onChanged: (val) => setState(() => _selectedIndigenousIdentity = val ?? ''),
+            ),
+            const SizedBox(height: 12),
             TextFormField(
               controller: _treatyController,
               decoration: _inputDeco(
@@ -1316,7 +1348,7 @@ class _ClientDraftScreenState extends State<ClientDraftScreen> with SingleTicker
                     decoration: _inputDeco(
                       context,
                       labelText: 'Band / First Nation',
-                      hintText: 'e.g. Cote First Nation',
+                      hintText: 'e.g. Cowessess First Nation',
                       prefixIcon: const Icon(Icons.account_balance, size: 18),
                     ),
                   ),
